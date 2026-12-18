@@ -59,6 +59,7 @@ class _Live:
 
     events: list[dict]
     condition: threading.Condition
+    text: str = ""  # the answer so far, while the model is still writing it
 
 
 class JobQueue:
@@ -309,6 +310,7 @@ class JobQueue:
             return
         deadline = None if timeout is None else time.monotonic() + timeout
         index = after
+        sent = 0  # characters of the live answer this follower has already sent
         while True:
             with self._live_lock:
                 live = self._live.get(job_id)
@@ -322,11 +324,21 @@ class JobQueue:
             if remaining is not None and remaining <= 0:
                 return
             with live.condition:
-                if len(live.events) <= index:
+                if len(live.events) <= index and len(live.text) <= sent:
                     if live.events and live.events[-1]["type"] in TERMINAL_STATUSES:
                         return
                     live.condition.wait(timeout=min(15, remaining) if remaining else 15)
                 new_events = live.events[index:]
+                text = live.text
+            if len(text) > sent:
+                # Live answer text is not stored as events: one message carries
+                # everything new since this follower's last one. A phone that
+                # reconnects starts at offset 0 and gets the whole answer so far.
+                yield {"type": "partial", "offset": sent, "text": text[sent:]}
+                sent = len(text)
+                if not new_events:
+                    time.sleep(0.03)  # let a few words gather instead of one message per word
+                    continue
             if not new_events:
                 # Heartbeat (sent outside the lock) so proxies and phones keep the connection open.
                 yield {"type": "heartbeat", "index": index}
@@ -363,6 +375,15 @@ class JobQueue:
             if event_type in TERMINAL_STATUSES:
                 # Keep finished jobs live briefly so followers can drain them.
                 threading.Timer(60, self._drop_live, args=(job_id,)).start()
+
+    def _append_text(self, job_id: str, delta: str) -> None:
+        with self._live_lock:
+            live = self._live.get(job_id)
+        if live is None or not delta:
+            return
+        with live.condition:
+            live.text += delta
+            live.condition.notify_all()
 
     def _drop_live(self, job_id: str) -> None:
         with self._live_lock:
@@ -410,7 +431,10 @@ class JobQueue:
         self._append_event(job_id, "started", "Started on the GPU")
 
         def emit(event_type: str, message: str) -> None:
-            self._append_event(job_id, event_type, message)
+            if event_type == "delta":
+                self._append_text(job_id, message)
+            else:
+                self._append_event(job_id, event_type, message)
 
         try:
             result = self.handler(job, emit)

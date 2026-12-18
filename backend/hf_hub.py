@@ -3,9 +3,22 @@ import threading
 import requests
 from typing import Dict, Any
 from huggingface_hub import HfApi
+from backend import egress
 from backend.logger import get_logger
 
 log = get_logger("hf_hub")
+
+
+def _owner_internet(method):
+    """The Model hub is the one place the server may reach the internet (owner-only routes)."""
+    import functools
+
+    @functools.wraps(method)
+    def wrapper(*args, **kwargs):
+        with egress.allowed("Model hub (host)"):
+            return method(*args, **kwargs)
+
+    return wrapper
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MODELS_DIR = os.path.join(PROJECT_ROOT, "models", "downloads")
@@ -16,6 +29,7 @@ class HFHubManager:
         self.api = HfApi()
         self.downloads: Dict[str, Dict[str, Any]] = {}
 
+    @_owner_internet
     def search_models(self, query: str, limit: int = 30, token: str = None):
         try:
             results = list(self.api.list_models(
@@ -38,6 +52,7 @@ class HFHubManager:
             log.error(f"HF Search failed: {e}")
             return [{"error": str(e)}]
 
+    @_owner_internet
     def get_model_files(self, repo_id: str, token: str = None):
         try:
             files = self.api.list_repo_files(repo_id=repo_id, token=token)
@@ -47,8 +62,9 @@ class HFHubManager:
             log.error(f"HF Get Files failed for {repo_id}: {e}")
             return []
 
+    @_owner_internet
     def download_file_background(self, repo_id: str, filename: str, download_id: str, token: str = None):
-        dest_path = os.path.join(MODELS_DIR, filename)
+        dest_path = os.path.join(MODELS_DIR, os.path.basename(filename))
         url = f"https://huggingface.co/{repo_id}/resolve/main/{filename}"
         headers = {}
         if token:

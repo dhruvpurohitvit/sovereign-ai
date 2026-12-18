@@ -32,11 +32,14 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 | Generated code could be harmful | Code runs in a network-isolated Docker container. If it fails, the error goes back to the model, with at most 3 attempts. |
 | Shipped default passwords get left on | There are no default accounts. The first visitor creates the owner account, and sign-up then closes. Repeated wrong passwords are locked out. |
 | Different machines have different GPUs | Models are chosen by GPU memory tier and can be overridden per role. |
+| "Does my question go to some AI company?" | No. Answers are made on the host's GPU, and an outbound firewall stops the server from reaching the internet at all. |
 
 ---
 
 ## Features
 
+- **Fast, live answers.** Words stream onto the phone as the GPU writes them; the model stays loaded; Qwen3's long hidden reasoning is off unless you tick **Think deeply**. See [Speed](#speed).
+- **Nothing goes to an AI company.** Answers are made on the host's GPU, and an outbound firewall keeps the server off the internet. See [Where your messages go](#where-your-messages-go-and-where-they-dont).
 - **Chat with routing to the right model.** General questions, code and images each go to a model suited to them (see [Models](#models)).
 - **Document Q&A (RAG).** Upload PDF, TXT or Markdown; it is chunked, embedded locally and searched for every question, only within your own documents.
 - **Vision.** Photos, screenshots and scanned PDFs go to a vision model. On a phone, the **Camera** button opens the camera directly.
@@ -44,7 +47,7 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 - **File generation.** Ask for a Word document, a PowerPoint deck or a CSV and download it.
 - **Phone remote.** QR pairing, a mobile layout, live step-by-step progress, resume after reconnecting, a list of signed-in devices with remote sign-out, and installation to the home screen over HTTPS.
 - **Share your GPU with friends.** Invite links with an expiry, a people limit and a daily message limit; guests take turns fairly behind your own jobs; one switch pauses all guests; jobs pause when the GPU runs hot. See [Share with friends](#share-with-friends).
-- **Model hub.** Search Hugging Face, download GGUF files and load them into Ollama, or pull Ollama models by name.
+- **Model hub (host only).** Search Hugging Face, download GGUF files and load them into Ollama, or pull Ollama models by name.
 - **Accounts and settings.** Per-user sessions, history, default model, temperature, context size and retention period.
 
 ---
@@ -204,15 +207,58 @@ Guests can delete their own account and data at any time. Even in private mode, 
 
 ---
 
+## Where your messages go (and where they don't)
+
+A friend 20 km or 80 km away types a question on their phone. This is the whole trip:
+
+1. **Phone → your laptop.** Encrypted with HTTPS. With Tailscale Funnel the encryption ends *on your laptop*: Tailscale's relay only passes along bytes it cannot read.
+2. **Your laptop answers it.** The Sovereign server hands the question to Ollama on `127.0.0.1` (this computer only), and Qwen runs on your GPU.
+3. **Your laptop → phone.** The answer streams back word by word over the same encrypted connection.
+
+No OpenAI, Anthropic, Google or any other AI service is involved at any point. That is enforced, not just promised:
+
+- **Outbound firewall** (`backend/egress.py`). Inside the server process, every outgoing connection and DNS lookup to anything other than this computer or your private network is refused and logged. A library that tries to send telemetry simply fails. The one exception is the **Model hub**, which only you (the host) can use, to download model weights. That permission applies only to the download itself, and a guest's request can never use it.
+- **Telemetry switched off** for ChromaDB, Hugging Face and LangChain as well, in case the firewall is ever disabled.
+- **Ollama listens on this computer only** (`127.0.0.1`), so nobody on your Wi-Fi can use your GPU directly.
+- Everyone can tap **🔒 Private: answered on the host's laptop** in the chat to see the models in use, "Cloud AI services used: none", and the number of blocked outbound attempts (`GET /privacy`).
+
+Keep the Sovereign folder **out of OneDrive, Dropbox or Google Drive**. Chats are stored in that folder, and a sync app would upload them. On Windows, the launcher spots OneDrive and offers to move itself to `C:\Sovereign`.
+
+---
+
+## Speed
+
+What makes answers feel quick:
+
+| | |
+|---|---|
+| **Live answers** | Words appear on the phone as the GPU writes them (usually well under a second after sending), not after the whole answer is done. If the connection drops, it picks up again with the full text so far. |
+| **No hidden essay** | Qwen3 normally writes a long private reasoning pass before every answer. That is off by default. Tick **🧠 Think deeply** when you want it, for maths, logic or tricky code. |
+| **One model stays loaded** | Chat and code use the same model, so an 8 GB GPU never swaps models in the middle of a conversation. It is loaded when Sovereign starts and stays in GPU memory until you quit, when the memory is handed back. |
+| **Tuned Ollama** | Flash attention, a compressed (8-bit) context cache, one answer at a time. The launcher sets these for you, also on Windows where the Ollama app starts by itself. |
+| **Remembers the chat** | The model sees the latest turns of the conversation, so follow-up questions ("and how many people live there?") work. |
+
+**Rough speed on an RTX 4060 laptop (8 GB) with `qwen3:8b`:** roughly 40 tokens (about 30 words) per second once it starts, with the first words after a fraction of a second. That's a typical figure for this GPU, not one measured on yours. It's in the same range as cloud chat apps for everyday answers. Guests wait in a fair queue when several people ask at the same moment.
+
 ## Models
 
-`backend/model_config.py` picks models by GPU memory. Run `python -m backend.setup_models` to pull them.
+`backend/model_config.py` picks the strongest models that fit **entirely** in your GPU's memory. A model that spills into system RAM is several times slower. Run `python -m backend.setup_models` to pull them. The launcher does this for you.
 
-| Tier | GPU memory | General | Code | Vision |
-|---|---|---|---|---|
-| small | under 8 GB, or CPU | `qwen3:4b` | `qwen2.5-coder:3b` | `qwen2.5vl:3b` |
-| medium | 8–12 GB (most gaming laptops) | `qwen3:8b` | `qwen2.5-coder:7b` | `qwen2.5vl:7b` |
-| large | 16 GB+ | `qwen3:14b` | `qwen2.5-coder:14b` | `qwen2.5vl:7b` |
+| Tier | GPU memory | Chat + code | Photos and PDFs |
+|---|---|---|---|
+| small | under 8 GB, or CPU | `qwen3:4b` | `qwen3-vl:4b` (or `qwen2.5vl:3b`) |
+| **medium** | 8–12 GB (RTX 4060/4070 laptops) | **`qwen3:8b`** | `qwen3-vl:8b` (or `qwen2.5vl:7b`) |
+| large | 16 GB+ | `qwen3:14b` | `qwen3-vl:8b` (or `qwen2.5vl:7b`) |
+| max (only if you ask) | 24 GB, or 8 GB + 32 GB RAM | `qwen3:30b` (30B mixture-of-experts) | `qwen3-vl:8b` |
+
+The bracketed model is a fallback that setup uses if your Ollama is too old for the newer one.
+
+**Want the biggest brain instead of the fastest replies?** `max` uses Qwen3 30B. It knows noticeably more, but on an 8 GB laptop it runs partly from system RAM, roughly 3–4 times slower, and needs 32 GB of RAM. Try it with:
+
+```bash
+set SOVEREIGN_TIER=max        (Windows, then start Sovereign from the same window)
+SOVEREIGN_TIER=max ./start.sh (macOS / Linux)
+```
 
 Override anything with environment variables:
 
@@ -220,6 +266,7 @@ Override anything with environment variables:
 SOVEREIGN_TIER=medium                     # skip auto-detection
 SOVEREIGN_MODEL_GENERAL=llama3.1:8b       # replace one role
 SOVEREIGN_MODEL_VISION=gemma3:12b
+SOVEREIGN_KEEP_ALIVE=30m                  # unload the model after 30 idle minutes (default: keep it loaded)
 ```
 
 **Phone & devices** shows which tier and models are active. You can also choose a specific model per chat under **Model settings**.
@@ -241,6 +288,9 @@ SOVEREIGN_MODEL_VISION=gemma3:12b
 | `SOVEREIGN_DB_PATH` | `storage/app_state.db` | SQLite database for users, sessions and jobs |
 | `SOVEREIGN_EXPOSE_DOCS` | `false` | Serve the OpenAPI docs at `/docs` |
 | `VLLM_BASE_URL` | (unset) | Use a vLLM server instead of Ollama |
+| `SOVEREIGN_OFFLINE_GUARD` | `1` | The outbound firewall. `0` turns it off (not recommended) |
+| `SOVEREIGN_KEEP_ALIVE` | `-1` | How long the model stays in GPU memory after a reply (`-1` = while Sovereign runs) |
+| `SOVEREIGN_WARM_UP` | `1` | Load the chat model at start-up so the first answer is fast |
 
 ---
 
@@ -251,7 +301,8 @@ All endpoints except health, sign-in and pairing need a signed-in session cookie
 | Endpoint | What it does |
 |---|---|
 | `POST /jobs` | Queue a message (optional file). Returns at once with a `job_id`. |
-| `GET /jobs/{id}/events?after=N` | Server-sent events: one per step, then `done` or `error`. Reconnect with the last index seen. |
+| `GET /jobs/{id}/events?after=N` | Server-sent events: one per step, live answer text as `partial` events (`offset` + `text`), then `done` or `error`. Reconnect with the last index seen. |
+| `GET /privacy` | Where answers come from, the models in use, and the outbound firewall's status |
 | `GET /jobs/{id}` · `GET /jobs` · `POST /jobs/{id}/cancel` | Result, recent jobs, cancel a job that has not started |
 | `POST /chat` | Synchronous version for scripts: queues the job and waits |
 | `POST /pair/start` · `POST /auth/pair` | Create a QR pairing code · redeem it on the phone |
@@ -289,6 +340,7 @@ backend/
   tools/            Docker sandbox, Word/PowerPoint/CSV generation
   sharing.py        roles, invite codes, guest limits, privacy modes
   gpu_guard.py      pauses new jobs while the GPU is hot
+  egress.py         outbound firewall: the server can only reach this computer
   serve.py          plain server start (sovereign.py is the friendly launcher)
   setup_models.py   pulls the models for this machine's tier
 sovereign.py        one-command install + background run + tray icon
@@ -321,4 +373,5 @@ The `test_*.py` files in the repository root are older integration checks. Some 
 - Document retrieval is filtered by owner.
 - Guests come only from invites. Invite codes have 60 bits of randomness, are stored hashed, expire and have a use limit, and wrong codes are rate-limited. A guest account cannot reach host pages; this is checked on the server, not only hidden in the app.
 - Generated code runs in Docker with networking disabled.
+- The server process cannot connect to the internet (outbound firewall); only the host's Model hub downloads are let through.
 - API docs are off by default.

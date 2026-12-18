@@ -77,3 +77,39 @@ def test_port_in_use_detection():
 def test_install_folder_check_is_quiet_outside_windows(monkeypatch):
     monkeypatch.setattr(sovereign, "IS_WIN", False)
     sovereign.check_install_folder()  # must not prompt or exit
+
+
+def test_model_setup_falls_back_when_the_newest_model_is_missing(monkeypatch):
+    from backend import model_config
+
+    monkeypatch.setattr(model_config, "_active", model_config.TIERS_BY_NAME["medium"])
+    for role in model_config.ROLES:
+        monkeypatch.delenv(f"SOVEREIGN_MODEL_{role.upper()}", raising=False)
+    monkeypatch.setattr(sovereign, "installed_models", lambda: set())
+    pulled = []
+
+    def fake_run(cmd, **kwargs):
+        pulled.append(cmd[-1])
+        return 1 if cmd[-1] == "qwen3-vl:8b" else 0  # an older Ollama without the new vision model
+
+    monkeypatch.setattr(sovereign, "run", fake_run)
+    sovereign.ensure_models("ollama", skip=False)
+    # Chat and code share one model (downloaded once); vision falls back.
+    assert pulled == ["qwen3:8b", "qwen3-vl:8b", "qwen2.5vl:7b"]
+
+
+def test_onedrive_folders_are_detected(monkeypatch):
+    monkeypatch.setenv("OneDrive", r"C:\Users\Asus\OneDrive")
+    assert sovereign.in_cloud_sync_folder(Path(r"C:\Users\Asus\OneDrive\Desktop\rec\sovereign-ai"))
+    assert sovereign.in_cloud_sync_folder(Path(r"C:\Users\Asus\OneDrive - VIT\sovereign-ai"))
+    assert not sovereign.in_cloud_sync_folder(Path(r"C:\Sovereign"))
+
+
+def test_ollama_runs_with_speed_settings_on_this_computer_only(monkeypatch):
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.delenv("OLLAMA_KV_CACHE_TYPE", raising=False)
+    env = sovereign.ollama_env()
+    assert env["OLLAMA_HOST"] == "127.0.0.1:11434"
+    assert env["OLLAMA_FLASH_ATTENTION"] == "1" and env["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
+    monkeypatch.setenv("OLLAMA_KV_CACHE_TYPE", "f16")
+    assert sovereign.ollama_env()["OLLAMA_KV_CACHE_TYPE"] == "f16"  # the user's own choice wins

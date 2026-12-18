@@ -12,7 +12,9 @@ class ModelManager:
         # Prefer vLLM OpenAI API endpoint (port 8001 or custom, NOT our own port 8000)
         self.vllm_base_url = os.getenv("VLLM_BASE_URL", "http://localhost:8001/v1")
         self.use_vllm = False
-        self.ollama_base_url = "http://localhost:11434"
+        from backend.model_config import OLLAMA_URL
+
+        self.ollama_base_url = OLLAMA_URL
 
     def is_vllm_alive(self) -> bool:
         if not os.getenv("VLLM_BASE_URL"):
@@ -75,33 +77,77 @@ class ModelManager:
 
         return models
 
-    def get_llm(self, model_id: str, temperature: float = 0.0, num_ctx: int = 8192):
-        """Returns the appropriate Langchain Chat model based on availability."""
-        
-        # Determine if model is provided by vLLM or Ollama
-        provider = "Ollama"
-        for m in self.list_available_models():
-            if m["id"] == model_id:
-                provider = m["provider"]
-                break
+    # ------------------------------------------------------------ fast local chat
 
-        log.info(f"Initializing LLM: {model_id} via {provider} (temp={temperature}, ctx={num_ctx})")
+    _capabilities: Dict[str, List[str]] = {}
 
-        if provider == "vLLM" or self.is_vllm_alive():
-            # For vLLM, it usually ignores max_tokens/ctx in ChatOpenAI init but we pass what we can
+    def capabilities(self, model_id: str) -> List[str]:
+        """What Ollama says the model can do (e.g. 'thinking', 'vision'); cached."""
+        if model_id not in self._capabilities:
+            try:
+                resp = requests.post(f"{self.ollama_base_url}/api/show", json={"model": model_id}, timeout=3)
+                self._capabilities[model_id] = resp.json().get("capabilities", []) if resp.ok else []
+            except Exception:
+                return []
+        return self._capabilities[model_id]
+
+    def get_llm(self, model_id: str, temperature: float = 0.0, num_ctx: int = 8192, think: bool = False):
+        """
+        A chat model client tuned for speed on one consumer GPU.
+
+        - Qwen3 writes a long hidden reasoning pass before every answer unless told
+          not to. That is off by default (answers start in well under a second)
+          and on when the user asks for "Think deeply".
+        - The model stays loaded in GPU memory between messages (keep_alive), so
+          nobody waits for it to load again.
+        """
+        if self.is_vllm_alive():
             return ChatOpenAI(
                 model=model_id,
                 temperature=temperature,
-                max_tokens=num_ctx,
+                max_tokens=min(num_ctx, 4096),
                 api_key="empty",
-                base_url=self.vllm_base_url
+                base_url=self.vllm_base_url,
             )
-        else:
-            # Fallback to Ollama
-            return ChatOllama(
-                model=model_id,
-                temperature=temperature,
-                num_ctx=num_ctx
+
+        from backend.model_config import keep_alive
+
+        options = {}
+        is_qwen3 = model_id.lower().startswith("qwen3")
+        if is_qwen3 and temperature == 0.0:
+            # Qwen's own recommended sampling: greedy decoding makes Qwen3 repeat itself.
+            options = {"temperature": 0.6, "top_p": 0.95, "top_k": 20} if think else \
+                      {"temperature": 0.7, "top_p": 0.8, "top_k": 20}
+        reasoning = None
+        if "thinking" in self.capabilities(model_id):
+            reasoning = bool(think)
+        log.info(f"LLM {model_id} (ctx={num_ctx}, think={reasoning})")
+        return ChatOllama(
+            model=model_id,
+            base_url=self.ollama_base_url,
+            temperature=options.get("temperature", temperature),
+            top_p=options.get("top_p"),
+            top_k=options.get("top_k"),
+            num_ctx=num_ctx,
+            num_predict=8192 if think else 4096,  # stop a runaway answer from hogging the GPU
+            keep_alive=keep_alive(),
+            reasoning=reasoning,
+        )
+
+    def warm_up(self, model_id: str) -> bool:
+        """Load a model into GPU memory now, so the first question is answered at full speed."""
+        from backend.model_config import keep_alive
+
+        try:
+            resp = requests.post(
+                f"{self.ollama_base_url}/api/generate",
+                json={"model": model_id, "prompt": "", "keep_alive": keep_alive()},
+                timeout=180,
             )
+            return resp.ok
+        except Exception as error:
+            log.info(f"Warm-up of {model_id} skipped: {error}")
+            return False
+
 
 model_manager = ModelManager()

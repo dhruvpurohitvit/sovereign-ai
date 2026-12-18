@@ -102,10 +102,11 @@ export const api = {
   devices: () => request("/auth/devices"),
   revokeDevice: (id) => request(`/auth/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   modelRoles: () => request("/models/roles"),
+  privacy: () => request("/privacy"),
 
   // GPU job queue. submitJob returns at once; followJob streams each step
   // (server-sent events) and resumes from the last step after a reconnect.
-  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, file }) =>
+  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, file }) =>
     request("/jobs", {
       method: "POST",
       body: formData({
@@ -115,6 +116,7 @@ export const api = {
         temperature,
         num_ctx: numCtx,
         system_prompt: systemPrompt,
+        think: think ? "true" : "false",
         file,
       }),
     }),
@@ -135,6 +137,8 @@ export const api = {
       source.onmessage = (message) => {
         const event = JSON.parse(message.data);
         if (event.type === "heartbeat") return;
+        // Live answer text: no step index (a reconnect resends the whole answer so far).
+        if (event.type === "partial") return onEvent(event);
         lastIndex = Math.max(lastIndex, event.index);
         onEvent(event);
         if (["done", "error", "cancelled"].includes(event.type)) stop();

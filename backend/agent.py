@@ -1013,6 +1013,67 @@ Return ONLY valid JSON:
 
 
     # ==========================================================
+    # FAST GENERATION
+    # ==========================================================
+
+    @staticmethod
+    def strip_thinking(text: str) -> str:
+        """Hide a model's private reasoning (<think>...</think>), even half-written."""
+        text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+        if "<think>" in text:
+            text = text[:text.index("<think>")]
+        return text.strip()
+
+    def _generate(self, llm, messages, on_token=None) -> str:
+        """
+        Run the model. With on_token, send the answer out word by word as it is
+        written (on_token("text", delta)) and say when it is reasoning
+        (on_token("thinking", "")), so the reader sees progress at once.
+        """
+        if on_token is None:
+            return self.strip_thinking(llm.invoke(messages).content)
+        raw = ""
+        sent = ""
+        thinking_announced = False
+        for chunk in llm.stream(messages):
+            if not thinking_announced and chunk.additional_kwargs.get("reasoning_content"):
+                on_token("thinking", "")
+                thinking_announced = True
+            piece = chunk.content if isinstance(chunk.content, str) else ""
+            if not piece:
+                continue
+            raw += piece
+            if "<think>" in raw and "</think>" not in raw and not thinking_announced:
+                on_token("thinking", "")
+                thinking_announced = True
+            visible = self.strip_thinking(raw)
+            if visible.startswith(sent) and len(visible) > len(sent):
+                on_token("text", visible[len(sent):])
+                sent = visible
+        return self.strip_thinking(raw)
+
+    def _history_messages(self, session_id: str, turns: int = 12, budget_chars: int = 8000) -> list:
+        """The latest turns of this chat as messages, newest kept first when trimming."""
+        from langchain_core.messages import AIMessage
+
+        try:
+            rows = db.get_recent_messages(session_id, turns)
+        except Exception:
+            return []
+        kept = []
+        total = 0
+        for row in reversed(rows):
+            if row["role"] not in ("user", "assistant") or not row["content"]:
+                continue
+            content = row["content"][:3000]
+            if total + len(content) > budget_chars:
+                break
+            total += len(content)
+            kept.append(HumanMessage(content=content) if row["role"] == "user" else AIMessage(content=content))
+        return list(reversed(kept))
+
+
+    # ==========================================================
     # LLM NODE
     # ==========================================================
 
@@ -1025,12 +1086,9 @@ Return ONLY valid JSON:
         temp = config.get("temperature", 0.0)
         ctx = config.get("num_ctx", 8192)
 
-        log.info(f"[LLM] Creating client for {model_name} with temp={temp}, ctx={ctx}")
-        llm = model_manager.get_llm(model_name, temperature=temp, num_ctx=ctx)
-
-        history_text = self._get_history_text(
-            state["session_id"]
-        )
+        think = bool(config.get("think"))
+        llm = model_manager.get_llm(model_name, temperature=temp, num_ctx=ctx, think=think)
+        history = self._history_messages(state["session_id"])
 
         code_request = self.is_code_request(
             state["prompt"]
@@ -1128,7 +1186,9 @@ RULES:
                         {"type": "image_url", "image_url": image_data}
                     ]
                 )
-                response = llm.invoke([SystemMessage(content=system_content), message])
+                output = self._generate(
+                    llm, [SystemMessage(content=system_content), *history, message], config.get("on_token")
+                )
             except Exception as error:
                 return {
                     "generated_code": f"Unable to process uploaded image: {error}",
@@ -1137,12 +1197,10 @@ RULES:
         else:
             messages = [
                 SystemMessage(content=system_content),
+                *history,
                 HumanMessage(content=user_text)
             ]
-            response = llm.invoke(messages)
-
-
-        output = response.content.strip()
+            output = self._generate(llm, messages, config.get("on_token"))
 
         if code_request or execution_request:
 

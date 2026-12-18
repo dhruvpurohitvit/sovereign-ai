@@ -182,6 +182,36 @@ function SentryBadge() {
 // ChatView
 // ---------------------------------------------------------------------------
 
+// Shows everyone, guests included, that answers are made on the host's laptop
+// and that the server cannot reach the internet (backend/egress.py).
+function PrivacyBadge() {
+  const [info, setInfo] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    api.privacy().then(setInfo).catch(() => setInfo(null));
+  }, []);
+  if (!info) return <span className="status-dot">Backend connected</span>;
+  return (
+    <div className="privacy-badge">
+      <button type="button" className={`status-dot ${info.firewall_on ? "" : "warn"}`} onClick={() => setOpen(!open)}>
+        {info.firewall_on ? "🔒 Private: answered on the host's laptop" : "Answered on the host's laptop"}
+      </button>
+      {open && (
+        <div className="privacy-pop">
+          <p>{info.statement}</p>
+          <ul>
+            {Object.entries(info.models || {}).map(([role, model]) => (
+              <li key={role}><strong>{role === "general" ? "chat" : role === "coder" ? "code" : "photos"}</strong>: {model} (local)</li>
+            ))}
+            <li>Cloud AI services used: none</li>
+            <li>Blocked outbound attempts: {info.blocked_attempts}</li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ChatView({ settings, setSettings, access, refreshAccess }) {
   const [sessionId, setSessionId] = useState(
     () => localStorage.getItem("sovereign-session") || ""
@@ -199,7 +229,8 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
   const listEndRef = useRef(null);
 
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Follow the answer as it is written (instant while streaming, smooth otherwise).
+    listEndRef.current?.scrollIntoView({ behavior: activeJob?.text ? "auto" : "smooth", block: "end" });
   }, [messages, activeJob]);
 
   // If the page was closed or the phone locked while a job was running,
@@ -301,6 +332,16 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
     setActiveJob({ id: jobId, status: job.status, position: job.position, stage: job.stage, stages: [] });
     stopFollowRef.current?.();
     stopFollowRef.current = api.followJob(jobId, async (event) => {
+      if (event.type === "partial") {
+        setActiveJob((current) =>
+          current && {
+            ...current,
+            status: "running",
+            text: (event.offset ? (current.text || "").slice(0, event.offset) : "") + event.text,
+          }
+        );
+        return;
+      }
       if (["done", "error", "cancelled"].includes(event.type)) {
         finishJob(await api.job(jobId));
         return;
@@ -444,8 +485,9 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
               Documents, code, and generated work stay inside your workbench.
             </p>
           </div>
-          <span className="status-dot">Backend connected</span>
+          <PrivacyBadge />
         </header>
+        <div className="mobile-only privacy-strip"><PrivacyBadge /></div>
         <AccessBar access={access} />
         <ErrorNotice error={error} />
         <div className="message-list">
@@ -464,13 +506,13 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
               {message.selectedModel && (
                 <small className="model-chip">{message.selectedModel}</small>
               )}
-              {message.generatedCode && (
+              {message.generatedCode && message.generatedCode.trim() !== (message.content || "").trim() && (
                 <details>
                   <summary>Generated code</summary>
                   <pre>{message.generatedCode}</pre>
                 </details>
               )}
-              {message.toolResult && (
+              {message.toolResult && message.toolResult.execution_required !== false && (
                 <details>
                   <summary>Tool execution</summary>
                   <pre>{JSON.stringify(message.toolResult, null, 2)}</pre>
@@ -486,6 +528,10 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
                   {activeJob.stage && activeJob.stage !== "Waiting for the GPU" ? activeJob.stage : "Waiting for the GPU"}
                   {activeJob.position > 1 ? ` (${activeJob.position - 1} ahead of you)` : ""}…
                 </div>
+              ) : activeJob?.text ? (
+                <>
+                  <div className="message-content streaming">{activeJob.text}<span className="caret" /></div>
+                </>
               ) : (
                 <ol className="job-stages">
                   {(activeJob?.stages || []).map((stage) => (
@@ -494,7 +540,9 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
                   <li className="loader">Working on your laptop's GPU…</li>
                 </ol>
               )}
-              <small className="muted">You can close this page; the answer will be here when you come back.</small>
+              {!activeJob?.text && (
+                <small className="muted">You can close this page; the answer will be here when you come back.</small>
+              )}
             </div>
           )}
           <div ref={listEndRef} />
@@ -532,6 +580,17 @@ function ChatView({ settings, setSettings, access, refreshAccess }) {
                 </label>
               </>
             )}
+            <label
+              className={`think-toggle ${settings.think ? "on" : ""}`}
+              title="Reason step by step before answering: better for maths, logic and tricky code, but slower"
+            >
+              <input
+                type="checkbox"
+                checked={!!settings.think}
+                onChange={(e) => setSettings({ ...settings, think: e.target.checked })}
+              />
+              🧠 Think deeply
+            </label>
             {activeJob?.status === "queued" && (
               <button type="button" className="text-button" onClick={cancelJob}>
                 Cancel request
@@ -1309,7 +1368,7 @@ export default function App() {
   const role = access?.role || user.role;
   const navItems = [
     ["chat", "Workbench"],
-    ...(role === "guest" ? [] : [["models", "Model hub"]]),
+    ...(role === "owner" ? [["models", "Model hub"]] : []),
     ["projects", "Projects"],
     ["devices", "Phone & devices"],
     ...(role === "owner" ? [["host", "Host"]] : []),

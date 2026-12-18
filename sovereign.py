@@ -165,6 +165,60 @@ def ensure_python_env() -> None:
                              env=dict(os.environ, SOVEREIGN_REEXEC="1")))
 
 
+def in_cloud_sync_folder(path: Path) -> bool:
+    """OneDrive (often the Desktop and Documents folders on Windows) uploads everything in it."""
+    text = str(path).lower()
+    if "onedrive" in text:
+        return True
+    for name in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        base = os.environ.get(name)
+        if base and text.startswith(str(Path(base)).lower()):
+            return True
+    return False
+
+
+def move_target() -> Path | None:
+    drive = Path((os.environ.get("SystemDrive") or "C:") + "\\")
+    for name in ("Sovereign", "Sovereign-AI"):
+        target = drive / name
+        if not target.exists() or not any(target.iterdir()):
+            return target
+    return None
+
+
+def offer_move_out_of_onedrive(port: int) -> None:
+    """
+    Chats, documents and friends' messages are stored in this folder. Inside
+    OneDrive they would be uploaded to Microsoft's cloud, which breaks the
+    promise that nothing leaves this laptop. Offer to move, then carry on there.
+    """
+    if not IS_WIN or not in_cloud_sync_folder(ROOT):
+        return
+    say("")
+    say("  ! This folder is inside OneDrive:")
+    say(f"      {ROOT}")
+    say("    Sovereign stores your chats and your friends' chats here, and OneDrive would")
+    say("    upload them to Microsoft's cloud. It also slows the app down with constant syncing.")
+    target = move_target()
+    if target is None:
+        say("    Move this folder somewhere outside OneDrive (for example C:\\Sovereign) and start it there.")
+        if not ask_yes("Continue here anyway?", False):
+            sys.exit(1)
+        return
+    if not interactive() or not ask_yes(f"Move Sovereign to {target} now? (recommended)", True):
+        say("    Continuing inside OneDrive.")
+        return
+    if health(port):
+        say("  Stopping the copy that is running from OneDrive...")
+        stop()
+    say(f"  Copying to {target} ...")
+    shutil.copytree(ROOT, target, ignore=shutil.ignore_patterns(
+        ".venv", "node_modules", "__pycache__", "*.pyc", "sovereign.pid"))
+    say(f"  ✓ Moved. From now on use {target} (the desktop icon will point there).")
+    say(f"    The old folder in OneDrive is no longer used; delete it whenever you like.")
+    sys.exit(subprocess.call([sys.executable, str(target / "sovereign.py"), *sys.argv[1:]], cwd=str(target)))
+
+
 def windows_long_paths_enabled() -> bool:
     try:
         import winreg
@@ -180,8 +234,6 @@ def check_install_folder() -> None:
     if not IS_WIN:
         return
     problems = []
-    if "onedrive" in str(ROOT).lower():
-        problems.append("This folder is inside OneDrive, which tries to sync thousands of package files.")
     # Some packages (PyTorch) contain very long file names; Windows refuses paths over 260
     # characters unless long paths are turned on.
     if len(str(ROOT)) > 45 and not windows_long_paths_enabled():
@@ -299,12 +351,64 @@ def ollama_running() -> bool:
         return False
 
 
+# Ollama settings for speed on one consumer GPU (also in backend/model_config.py).
+OLLAMA_SPEED_ENV = {
+    "OLLAMA_FLASH_ATTENTION": "1",     # faster attention, less memory
+    "OLLAMA_KV_CACHE_TYPE": "q8_0",    # halves the context's memory, same quality
+    "OLLAMA_NUM_PARALLEL": "1",        # one answer at a time: Sovereign queues fairly itself
+    "OLLAMA_MAX_LOADED_MODELS": "1",   # never split an 8 GB card between two models
+}
+
+
+def ollama_env() -> dict:
+    env = dict(OLLAMA_SPEED_ENV, OLLAMA_HOST="127.0.0.1:11434")  # this computer only
+    env.update(os.environ)  # anything the user set on purpose wins
+    return env
+
+
+def save_ollama_settings_windows() -> bool:
+    """
+    On Windows the Ollama app starts its own server at sign-in, so settings must
+    live in the user's environment. Returns True when something changed.
+    """
+    if not IS_WIN:
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            def current(name):
+                try:
+                    return str(winreg.QueryValueEx(key, name)[0])
+                except OSError:
+                    return None
+            missing = {k: v for k, v in OLLAMA_SPEED_ENV.items() if current(k) is None}
+    except OSError:
+        return False
+    for name, value in missing.items():
+        quiet(["setx", name, value])
+    return bool(missing)
+
+
+def restart_ollama(ollama: str) -> bool:
+    if IS_WIN:
+        quiet(["taskkill", "/IM", "ollama app.exe", "/F"])
+        quiet(["taskkill", "/IM", "ollama.exe", "/F"])
+    else:
+        quiet(["pkill", "-f", "ollama serve"])
+    for _ in range(10):
+        if not ollama_running():
+            break
+        time.sleep(0.5)
+    return start_ollama(ollama)
+
+
 def start_ollama(ollama: str) -> bool:
     if ollama_running():
         return True
     LOGS.mkdir(exist_ok=True)
     log = open(LOGS / "ollama.log", "ab")
-    detach(subprocess.Popen, [ollama, "serve"], stdout=log, stderr=subprocess.STDOUT)
+    detach(subprocess.Popen, [ollama, "serve"], stdout=log, stderr=subprocess.STDOUT, env=ollama_env())
     for _ in range(30):
         if ollama_running():
             return True
@@ -321,6 +425,10 @@ def ensure_ollama() -> str:
         ollama = find_ollama()
         if not ollama:
             fail("Install Ollama from https://ollama.com/download, then start Sovereign again.")
+    changed = save_ollama_settings_windows()
+    if changed and ollama_running():
+        say("  Applying speed settings (flash attention, compact memory, one model at a time)...")
+        restart_ollama(ollama)
     if not start_ollama(ollama):
         fail("Ollama is installed but did not start. Open the Ollama app once, then try again.")
     say("  ✓ running")
@@ -341,22 +449,40 @@ def ensure_models(ollama: str, skip: bool) -> None:
     sys.path.insert(0, str(ROOT))
     from backend import model_config  # needs the packages from step 2
 
-    info = model_config.summary()
-    say(f"  GPU tier: {info['tier']} ({info['tier_note']})")
+    tier = model_config.active_tier()
+    say(f"  GPU tier: {tier.name} ({tier.note})")
+
+    def full(tag: str) -> str:
+        return tag if ":" in tag else f"{tag}:latest"
+
     have = installed_models()
-    missing = [model for model in dict.fromkeys(info["models"].values())
-               if (model if ":" in model else f"{model}:latest") not in have]
-    if not missing:
-        say("  ✓ " + ", ".join(info["models"].values()))
-        return
-    if skip:
-        say("  ! Skipped (--skip-models). Missing: " + ", ".join(missing))
-        return
-    say("  Downloading " + ", ".join(missing) + " (several GB, once)...")
-    for model in missing:
-        if run([ollama, "pull", model]) != 0:
-            fail(f"Downloading {model} failed. Check your internet connection and run this again.")
-    say("  ✓ ready")
+    chosen: dict[str, str] = {}
+    for role in model_config.ROLES:
+        options = model_config.candidates_for(role)
+        ready = next((tag for tag in options if full(tag) in have), None)
+        if ready:
+            chosen[role] = ready
+            continue
+        if skip:
+            say(f"  ! Skipped (--skip-models). Missing: {options[0]}")
+            continue
+        for tag in options:  # newest first; fall back if this Ollama does not have it
+            if tag in chosen.values():
+                chosen[role] = tag
+                break
+            say(f"  Downloading {tag} (several GB, once)...")
+            if run([ollama, "pull", tag]) == 0:
+                chosen[role] = tag
+                have.add(full(tag))
+                break
+            say(f"  ! {tag} is not available here; trying the next option.")
+        else:
+            fail(f"Downloading the {role} model failed. Check your internet connection and run this again.")
+    labels = {"general": "chat", "coder": "code", "vision": "photos"}
+    grouped: dict[str, list[str]] = {}
+    for role, tag in chosen.items():
+        grouped.setdefault(tag, []).append(labels[role])
+    say("  ✓ " + " · ".join(f"{' + '.join(roles)}: {tag}" for tag, roles in grouped.items()))
 
 
 def ensure_embedding_model() -> None:
@@ -844,7 +970,22 @@ def stop() -> None:
         except ProcessLookupError:
             pass
     PID_FILE.unlink(missing_ok=True)
+    unload_models()
     say("Sovereign stopped.")
+
+
+def unload_models() -> None:
+    """Give the GPU memory back (for games and other apps) when Sovereign stops."""
+    try:
+        with urllib.request.urlopen(f"{OLLAMA_URL}/api/ps", timeout=2) as response:
+            loaded = [m["name"] for m in json.load(response).get("models", [])]
+        for name in loaded:
+            body = json.dumps({"model": name, "keep_alive": 0}).encode()
+            request = urllib.request.Request(f"{OLLAMA_URL}/api/generate", data=body,
+                                             headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(request, timeout=10).close()
+    except (urllib.error.URLError, OSError, ValueError, KeyError):
+        pass
 
 
 def status(port: int) -> None:
@@ -906,6 +1047,8 @@ def main() -> None:
     if args.command == "status":
         return status(port)
 
+    if args.command in ("start", "setup") and not os.environ.get("SOVEREIGN_REEXEC"):
+        offer_move_out_of_onedrive(port)
     ensure_python_env()  # from here on we run inside .venv
 
     if args.command == "autostart":

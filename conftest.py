@@ -4,6 +4,8 @@ import tempfile
 # Tests run against a throwaway database, never the real one in storage/.
 os.environ.setdefault("SOVEREIGN_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="sovereign-test-"), "test.db"))
 
+os.environ.setdefault("SOVEREIGN_WARM_UP", "0")  # no Ollama in tests
+
 import pytest  # noqa: E402
 
 from backend.auth import hash_password  # noqa: E402

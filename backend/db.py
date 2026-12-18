@@ -764,6 +764,19 @@ class DatabaseManager:
         return history
 
 
+    def get_recent_messages(self, session_id, limit=12):
+        """The last `limit` messages of a session, oldest first (for the model's memory)."""
+        connection = self.get_connection()
+        try:
+            rows = connection.execute(
+                "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+        finally:
+            connection.close()
+        return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
+
+
     # ==========================================================
     # ARTIFACT MANAGEMENT
     # ==========================================================

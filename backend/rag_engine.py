@@ -45,8 +45,12 @@ class LocalRAGEngine:
             )
 
         # Local persistent ChromaDB
+        # Chroma sends anonymous usage pings unless told not to. Nothing leaves this machine.
+        from chromadb.config import Settings as ChromaSettings
+
         self.client = chromadb.PersistentClient(
-            path=self.persist_directory
+            path=self.persist_directory,
+            settings=ChromaSettings(anonymized_telemetry=False),
         )
 
         # Load embedding model strictly from local disk
@@ -294,6 +298,10 @@ class LocalRAGEngine:
         collection_count = self.collection.count()
 
         if collection_count == 0:
+            return ""
+
+        # Most chats have no documents behind them: skip the embedding work entirely.
+        if not self.collection.get(where={"owner": owner}, limit=1, include=[]).get("ids"):
             return ""
 
         query_embedding = self.embedding_model.encode(

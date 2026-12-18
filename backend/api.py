@@ -11,6 +11,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import model_config, pairing
+from backend import egress, model_config, pairing
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -82,12 +83,11 @@ PROTECTED_PREFIXES = (
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
 )
 # Only the owner may use these: they change the laptop itself.
-OWNER_ONLY_PREFIXES = ("/admin",)
+# The host only. Model downloads are the one thing allowed through the outbound
+# firewall (backend/egress.py), so only the owner may start them.
+OWNER_ONLY_PREFIXES = ("/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
 # Guests may not manage models or look at the machine.
-NOT_FOR_GUESTS_PREFIXES = (
-    "/models/pull", "/models/download", "/models/load", "/models/search", "/models/files",
-    "/models/downloaded", "/system", "/sentry",
-)
+NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/system", "/sentry")
 if os.getenv("SOVEREIGN_EXPOSE_DOCS", "false").lower() == "true":
     PUBLIC_API_PATHS |= {"/docs", "/openapi.json", "/redoc"}
 
@@ -137,6 +137,12 @@ def run_agent_job(job: dict, emit) -> dict:
             log.error(f"RAG ingestion failed for job {job['job_id']}: {error}")
             emit("warning", "Could not index the document; answering without it")
 
+    def on_token(kind: str, text: str) -> None:
+        if kind == "thinking":
+            emit("stage", "Thinking it through")
+        elif text:
+            emit("delta", text)
+
     agent = get_agent()
     labels = agent.STAGE_LABELS
     last_label = None
@@ -151,6 +157,8 @@ def run_agent_job(job: dict, emit) -> dict:
             "num_ctx": params.get("num_ctx", 8192),
             "system_prompt": params.get("system_prompt", ""),
             "allow_code": params.get("allow_code", True),
+            "think": bool(params.get("think", False)),
+            "on_token": on_token,
         },
     ):
         label = labels.get(node_name)
@@ -193,10 +201,30 @@ jobs = JobQueue(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    firewall = egress.install()
+    log.info(f"Outbound firewall: {'on' if firewall else 'OFF (SOVEREIGN_OFFLINE_GUARD=0)'}")
     jobs.start()
     log.info(f"Model tier: {model_config.summary()}")
+    if os.getenv("SOVEREIGN_WARM_UP", "1") != "0":
+        threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
     jobs.stop()
+    egress.uninstall()
+
+
+def _warm_up() -> None:
+    """Load the chat model and the document-search model before anyone asks anything."""
+    from backend.model_manager import model_manager
+
+    model = model_config.model_for("general")
+    if model_manager.warm_up(model):
+        log.info(f"Warm-up: {model} is loaded on the GPU")
+    try:
+        from backend.rag_engine import get_rag_engine
+
+        get_rag_engine()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="Sovereign AI Workbench API", lifespan=lifespan, docs_url="/docs")
@@ -500,6 +528,29 @@ def my_access(request: Request):
     return sharing.access(request.state.user["username"])
 
 
+@app.get("/privacy")
+def privacy_status(request: Request):
+    """
+    What happens to a message, in plain words, with live proof: the outbound
+    firewall's state and anything it has blocked. Anyone signed in may look.
+    """
+    info = egress.status()
+    models = model_config.role_models()
+    return {
+        **info,
+        "where_answers_come_from": "Models running on the host's own GPU through Ollama on this computer",
+        "models": models,
+        "cloud_ai_services_used": [],
+        "statement": (
+            "Your message travels encrypted to the host's laptop, is answered by a model on that laptop, "
+            "and the answer travels back. No cloud AI service is involved, and the server cannot open "
+            "connections to the internet: an outbound firewall in Sovereign blocks it."
+            if info["firewall_on"] else
+            "Answers come from models on the host's laptop. The host has turned the outbound firewall off."
+        ),
+    }
+
+
 @app.post("/me/consent")
 def my_consent(request: Request):
     return sharing.record_consent(request.state.user["username"])
@@ -644,7 +695,7 @@ def _save_upload(upload: UploadFile, workspace: str) -> tuple[str, str]:
     return name, path
 
 
-def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file) -> dict:
+def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think=False) -> dict:
     if not prompt.strip() and not (file and file.filename):
         raise HTTPException(status_code=422, detail="Type a message or attach a file")
     username = request.state.user["username"]
@@ -667,6 +718,7 @@ def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx
         "file_name": file_name,
         "allow_files": access["allow_files"],
         "allow_code": access["allow_code"],
+        "think": bool(think),
     }
     lane = "guest" if access["role"] == "guest" else "host"
     try:
@@ -695,10 +747,11 @@ def submit_job(
     temperature: float = Form(0.0),
     num_ctx: int = Form(8192),
     system_prompt: str = Form(""),
+    think: bool = Form(False),
     file: Optional[UploadFile] = File(None),
 ):
     """Queue a request for the GPU and return immediately. Follow it with /jobs/{id}/events."""
-    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file)
+    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think)
     return _public_job(job)
 
 
@@ -752,10 +805,11 @@ def chat_endpoint(
     temperature: float = Form(0.0),
     num_ctx: int = Form(8192),
     system_prompt: str = Form(""),
+    think: bool = Form(False),
     file: Optional[UploadFile] = File(None),
 ):
     """Synchronous chat for simple clients: queues a job and waits for it."""
-    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file)
+    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think)
     finished = jobs.wait(job["job_id"], request.state.user["username"], timeout=900)
     if not finished or finished["status"] != "done":
         detail = (finished or {}).get("error") or "The request did not finish in time"
