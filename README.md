@@ -53,13 +53,13 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 
 ### Windows: double-click
 
-1. Download this repository: **Code → Download ZIP** (or a release zip, which already has the web app built), and unzip it.
+1. Download this repository: **Code → Download ZIP** on [github.com/dhruvpurohitvit/sovereign-ai](https://github.com/dhruvpurohitvit/sovereign-ai) (or a release zip, which already has the web app built), and unzip it to a short path such as `C:\Sovereign`.
 2. Double-click **`Start Sovereign.bat`**.
 
 ### macOS / Linux
 
 ```bash
-git clone <this repository> && cd <folder>
+git clone https://github.com/dhruvpurohitvit/sovereign-ai && cd sovereign-ai
 ./start.sh
 ```
 
