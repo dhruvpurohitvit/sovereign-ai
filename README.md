@@ -4,7 +4,7 @@
 
 Chat, ask questions about your documents, photograph a page or a receipt and ask about it, generate and run code, and produce Word, PowerPoint or CSV files. Every model runs on your computer. No prompt, document or photo is sent to a cloud AI service.
 
-Built as a team project for Smart India Hackathon 2026.
+Built as a team project for Smart India Hackathon 2026. [Dhruv Purohit](https://github.com/dhruvpurohitvit) then extended it with the phone app, GPU queue, guest sharing, outbound firewall and launcher. The [first version](https://github.com/dhruvpurohitvit/local-gpts) is no longer updated.
 
 ```
  Phone (browser or home-screen app)            Laptop / workstation
@@ -357,7 +357,7 @@ tests/              unit and API tests that need no GPU or models
 ## Tests
 
 ```bash
-pytest tests          # job queue, pairing, model selection, auth, uploads, API (no GPU needed)
+pytest tests          # 79 tests: job queue, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
 ```
 
 The `test_*.py` files in the repository root are older integration checks. Some need Ollama, Docker and the embedding model.
