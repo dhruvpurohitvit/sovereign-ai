@@ -175,7 +175,9 @@ def test_an_argument_with_a_space_arrives_whole(folders):
 @pytest.mark.skipif(not WINDOWS, reason="Linux grants nothing on the files themselves")
 def test_permissions_are_taken_back_when_the_program_ends(folders):
     def permissions():
-        return subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(folders), "/T"], capture_output=True).stdout
+        said = subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(folders), "/T"], capture_output=True).stdout
+        # Windows may newly mark a right as inherited, "(I)", which changes nothing about who may do what.
+        return said.replace(b"(I)", b"").split()
 
     before = permissions()
     child = isolation.start(ChildSpec("test", SORT, readable=(str(folders / "readable"),),
