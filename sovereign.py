@@ -67,7 +67,10 @@ OLLAMA_URL = ollama_guard.URL
 # --------------------------------------------------------------------- output
 
 def say(message: str = "") -> None:
-    print(message, flush=True)
+    try:
+        print(message, flush=True)
+    except UnicodeEncodeError:  # output sent to a file or pipe on Windows may not know signs such as a tick
+        print(message.encode("ascii", "replace").decode(), flush=True)
 
 
 def step(number: int, title: str) -> None:
