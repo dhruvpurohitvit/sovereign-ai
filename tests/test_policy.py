@@ -86,6 +86,12 @@ def test_one_forbidden_capability_refuses_the_whole_tool():
     assert not policy.tool_allowed(spec(C.READ, C.WRITE), context(web=True), ALL).allowed
 
 
+@pytest.mark.parametrize("profile", Profile)
+def test_a_tool_without_capabilities_is_refused(profile):
+    decision = policy.tool_allowed(spec(), context(profile), ALL)
+    assert not decision.allowed and decision.reason
+
+
 def test_unknown_values_are_refused():
     assert not policy.tool_allowed(spec("network"), context(Profile.CONFIDENTIAL), ALL | {"network"}).allowed
     assert not policy.feature_allowed(Profile.PERSONAL, "telepathy").allowed

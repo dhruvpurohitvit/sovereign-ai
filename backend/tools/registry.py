@@ -31,6 +31,10 @@ from backend.db import DEFAULT_DB_PATH
 
 _MAX_ERROR = 200  # characters; errors go back to a model with a small context
 
+# A schema can come from a third-party tool. These are generous for real tools and keep the checking cheap.
+MAX_SCHEMA_CHARS = 16_384  # as JSON
+MAX_SCHEMA_DEPTH = 20  # objects and lists inside each other; one nested property takes two
+
 
 def validate(value: Any, schema: Mapping[str, Any]) -> None:
     """
@@ -57,6 +61,37 @@ def validate(value: Any, schema: Mapping[str, Any]) -> None:
     raise SchemaInvalid(f"{place}: {problem}"[:_MAX_ERROR])
 
 
+def _refuse_unsafe_schema(schema: Any) -> None:
+    """
+    Raise SchemaInvalid for a schema that is too big or deep, uses regular expressions, or refers outside itself.
+
+    Looks at every key wherever it stands, also in places that are not schemas, because a "$ref" can point there.
+    """
+    try:
+        size = len(json.dumps(schema))
+    except (TypeError, ValueError, RecursionError):
+        raise SchemaInvalid("The schema is not plain JSON.") from None
+    if size > MAX_SCHEMA_CHARS:
+        raise SchemaInvalid(f"The schema is longer than {MAX_SCHEMA_CHARS} characters.")
+    todo = [(schema, 1)]
+    while todo:
+        node, depth = todo.pop()
+        if not isinstance(node, (dict, list, tuple)):
+            continue
+        if depth > MAX_SCHEMA_DEPTH:
+            raise SchemaInvalid(f"The schema is nested deeper than {MAX_SCHEMA_DEPTH} levels.")
+        if isinstance(node, dict):
+            # A hostile regular expression can run for hours. Only a string is one: under "properties", the key
+            # "pattern" is the name of an argument and holds a schema.
+            if "patternProperties" in node or isinstance(node.get("pattern"), str):
+                raise SchemaInvalid("The schema uses a regular expression, which is not allowed.")
+            for key in ("$ref", "$dynamicRef"):
+                if key in node and not (isinstance(node[key], str) and node[key].startswith("#/")):
+                    raise SchemaInvalid(f"The schema has a {key} that does not start with #/.")
+            node = node.values()
+        todo.extend((child, depth + 1) for child in node)
+
+
 class Registry:
     """Safe to use from several threads."""
 
@@ -80,8 +115,14 @@ class Registry:
     # ------------------------------------------------------------ tools
 
     def register(self, spec: ToolSpec) -> None:
-        """Raises ValueError for a name that is taken and SchemaInvalid for a schema that does not close its object."""
+        """
+        Raises ValueError for a name that is taken or a tool without capabilities, and SchemaInvalid for a schema
+        that is unsafe or does not close its object.
+        """
+        if not spec.capabilities:
+            raise ValueError(f"The tool {spec.name} must declare at least one capability.")
         schema = spec.parameters
+        _refuse_unsafe_schema(schema)
         try:
             Draft202012Validator.check_schema(schema)
         except SchemaError as error:

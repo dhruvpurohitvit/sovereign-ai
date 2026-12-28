@@ -38,6 +38,8 @@ def feature_allowed(profile: Profile, feature: Feature) -> Decision:
 def tool_allowed(spec: ToolSpec, context: ToolContext, granted: frozenset[Capability]) -> Decision:
     """Every capability the tool declares must be granted, and none may be ruled out by the profile or web content."""
     needed = spec.capabilities
+    if not needed:  # nothing to grant would mean allowed for everyone
+        return Decision(False, "The tool does not declare what it needs access to.")
     # Capability is an Enum: the plain string "network" is not found in a set of members, so it would slip past below.
     if not all(isinstance(capability, Capability) for capability in needed):
         return Decision(False, "The tool declares a capability that is not known.")
