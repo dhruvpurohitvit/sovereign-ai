@@ -18,7 +18,7 @@ class TaskRouter:
     CODE_EXTENSIONS = frozenset({".py", ".js", ".java", ".cpp", ".c", ".html", ".css", ".sql", ".sh", ".json"})
     VISION_KEYWORDS = ("image", "photo", "picture", "screenshot", "diagram", "graph", "chart", "visual")
     CODE_PATTERNS = tuple(re.compile(pattern) for pattern in (
-        r"\b(?:write|create|generate|give me|provide)\b.*code\b",
+        r"\b(?:write|create|generate|give me|provide).*code\b",
         rf"\b(?:{_LANGUAGE}|html|css|sql) (?:program|code|script)\b",
         rf"\b(?:write|generate)\b.*{_LANGUAGE} (?:program|script)\b",
         rf"\b(?:write|create) (?:a )?program in {_LANGUAGE}(?!\w)",

@@ -33,8 +33,8 @@ _EXECUTION_REQUESTS = (
 # Some spellings count in any case, `(?i:...)`, and some only as written.
 _CODE_HINTS = tuple((language, re.compile(pattern, re.MULTILINE)) for language, pattern in (
     ("java", r"(?i:public static void main|system\.out\.println)"),
-    ("java", r"\A(?=[\s\S]*\bclass )(?=[\s\S]*static void main)"),
-    ("javascript", r"(?i:console\.log|\brequire\(|process\.stdout)"),
+    ("java", r"\A(?=[\s\S]*class)(?=[\s\S]*static void main)"),
+    ("javascript", r"(?i:console\.log|require\(|process\.stdout)"),
     ("cpp", r"#include <iostream>|std::|(?i:using namespace std)"),
     ("c", r"#include <stdio\.h>|(?i:#include<stdio\.h>)"),
     ("python", r"^\s*def\s+\w+\s*\(|print\(|(?i:import |from )"),
@@ -44,7 +44,7 @@ _PROMPT_HINTS = tuple((language, re.compile(pattern)) for language, pattern in (
     ("javascript", r"javascript|node\.?js"),
     ("java", r"java"),
     ("cpp", r"c\+\+|cpp"),
-    ("c", r"\bc (?:language|code)"),
+    ("c", r"\bc (?:language|code)\b"),
 ))
 
 
