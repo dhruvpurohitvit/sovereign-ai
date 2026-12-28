@@ -131,9 +131,10 @@ def test_the_time_box_is_kept(ollama):
     assert ollama.hung_up.wait(5)
 
 
-def test_another_computers_ollama_is_refused():
+def test_another_computers_ollama_is_refused(monkeypatch):
+    monkeypatch.setattr(benchmark.model_config, "OLLAMA_URL", "http://192.168.1.20:11434")
     with pytest.raises(benchmark.NotPublished, match="another computer"):
-        benchmark.measure(TAG, url="http://192.168.1.20:11434")
+        benchmark.measure(TAG)
 
 
 def test_a_result_is_dropped_when_model_computer_or_runtime_changes(ollama, capsys):

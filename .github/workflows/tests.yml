@@ -20,7 +20,7 @@ jobs:
       - name: Install Python packages
         run: pip install -r requirements.txt
       - name: Run tests (no GPU or models needed)
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -s
       - uses: actions/setup-node@v4
         with:
           node-version: 22

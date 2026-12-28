@@ -221,3 +221,123 @@ def test_setup_stops_at_a_damaged_model(tmp_path, monkeypatch, capsys):
     (tmp_path / "blobs" / digests[1].replace(":", "-")).write_bytes(b"changed")
     assert setup_models.main() == 1
     assert "damaged" in capsys.readouterr().out
+
+
+class FakeOllama:
+    """Only what removing a model needs."""
+
+    def __init__(self, deletes=True):
+        self.models, self.removed = {"qwen3:8b"}, []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_DELETE(self):
+                tag = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["model"]
+                fake.removed.append(tag)
+                if deletes:
+                    fake.models.discard(tag)
+                self.send_response(200 if deletes else 500)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self):
+                data = json.dumps({"models": [{"name": name} for name in fake.models]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+
+@pytest.mark.parametrize("deletes", [True, False])
+def test_a_damaged_model_is_removed_and_never_used(tmp_path, monkeypatch, deletes):
+    digests = pulled(tmp_path, "manifests/registry.ollama.ai/library/qwen3/8b")
+    ollama = FakeOllama(deletes)
+    monkeypatch.setattr(model_config, "OLLAMA_URL", ollama.url)
+    monkeypatch.setattr(model_config, "_installed_cache", (float("-inf"), set()))
+    monkeypatch.setattr(setup_models.hardware, "models_dir", lambda: tmp_path)
+    blob = tmp_path / "blobs" / digests[1].replace(":", "-")
+    good = blob.read_bytes()
+    blob.write_bytes(b"changed")
+    accepted, found = setup_models.check_pull("qwen3:8b")
+    assert not accepted and ollama.removed == ["qwen3:8b"]
+    assert ("was removed" if deletes else "could not be removed") in found
+    assert "qwen3:8b" not in model_config.installed_models()
+    blob.write_bytes(good)
+    ollama.models.add("qwen3:8b")
+    monkeypatch.setattr(model_config, "_installed_cache", (float("-inf"), set()))
+    assert setup_models.check_pull("qwen3:8b")[0]  # downloaded again, and sound this time
+    assert "qwen3:8b" in model_config.installed_models()
+    ollama.server.shutdown()
+    ollama.server.server_close()
+
+
+def test_what_cannot_be_checked_is_not_used_but_also_not_deleted(tmp_path, monkeypatch):
+    monkeypatch.setattr(model_config, "OLLAMA_URL", "http://127.0.0.1:1")
+    monkeypatch.setattr(setup_models, "_remove", lambda tag: pytest.fail("deleted"))
+
+    def refuse(*_):
+        raise PermissionError("no")
+
+    monkeypatch.setattr(setup_models, "damaged_files", refuse)
+    accepted, found = setup_models.check_pull("qwen3:8b")
+    assert not accepted and "could not be checked" in found and "sign out" in found
+    assert model_config.unverified_models() == {"qwen3:8b"}
+    monkeypatch.setattr(model_config, "OLLAMA_URL", "http://192.168.1.20:11434")
+    assert setup_models.check_pull("qwen3:8b")[0]  # another computer's files are its own business
+
+
+@pytest.mark.parametrize("name", [".checksums.json", "x/.checksums.json", "tiny.gguf.exe"])
+def test_only_model_files_can_be_downloaded(hub, name):
+    with pytest.raises(ValueError, match="gguf"):
+        hub.manager.start_download(REPO, name)
+    assert hub.requests == []
+
+
+def test_more_bytes_than_published_stop_the_download(hub):
+    hub.content = CONTENT + b"x" * 3_000_000
+    hub.send = len(hub.content)
+    state = finish(hub, hub.manager.start_download(REPO, FILE))
+    assert state["status"] == "error" and "more than the published size" in state["error"]
+    assert os.listdir(hub.folder) == []
+
+
+def test_a_failed_replace_keeps_the_older_record(hub, monkeypatch):
+    finish(hub, hub.manager.start_download(REPO, FILE))
+    hub.manager._remember("tiny.gguf", before := {"sha256": "older"})
+    real = os.replace
+
+    def busy(source, target):
+        if str(target).endswith("tiny.gguf"):
+            raise PermissionError("in use")
+        real(source, target)
+
+    monkeypatch.setattr(hf_hub.os, "replace", busy)
+    assert finish(hub, hub.manager.start_download(REPO, FILE))["status"] == "error"
+    assert hub.manager._records() == {"tiny.gguf": before}
+
+
+def test_one_file_is_hashed_at_a_time(hub, monkeypatch):
+    finish(hub, hub.manager.start_download(REPO, FILE))
+    running, most = [], []
+
+    def slow(path):
+        running.append(path)
+        most.append(len(running))
+        time.sleep(0.05)
+        running.pop()
+        return hashlib.sha256(CONTENT).hexdigest()
+
+    monkeypatch.setattr(hf_hub, "file_sha256", slow)
+    threads = [threading.Thread(target=hub.manager.check_before_loading, args=("tiny.gguf",)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most == [1, 1, 1, 1]

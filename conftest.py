@@ -28,6 +28,13 @@ def authenticate_api_test_client(request):
         assert response.status_code == 200
 
 
+@pytest.fixture(autouse=True)
+def own_list_of_unverified_models(monkeypatch, tmp_path_factory):
+    from backend import model_config
+
+    monkeypatch.setattr(model_config, "UNVERIFIED", tmp_path_factory.mktemp("models") / "unverified.json")
+
+
 @pytest.fixture
 def session_id():
     session_id = db.create_session(user_id=TEST_USER)
@@ -38,3 +45,10 @@ def session_id():
         model_used=None,
     )
     return session_id
+
+
+def pytest_runtest_logreport(report):
+    """On GitHub, name a failed test on the summary page: the full log needs a sign-in."""
+    if report.failed and os.environ.get("GITHUB_ACTIONS"):
+        text = ascii(report.longreprtext[-900:])[1:-1].replace("\\n", "\n").replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"\n::error title={report.nodeid}::{text}")

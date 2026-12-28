@@ -5,6 +5,7 @@ import re
 import pytest
 
 from backend.rag_engine import LocalRAGEngine
+from backend.retrieval.chunking import split_document
 from evals import metrics
 
 GOLDEN = metrics.load_golden()
@@ -15,7 +16,7 @@ TOOLS = metrics.load_tool_tasks()
 @pytest.fixture(scope="module")
 def chunks():
     engine = LocalRAGEngine.__new__(LocalRAGEngine)  # its text reader and splitter need no model
-    return {name: engine._chunk_text(engine._extract_text(str(metrics.HERE / "corpus" / name)))
+    return {name: [part.text for part in split_document(engine._extract_text(str(metrics.HERE / "corpus" / name)))]
             for name in {item["source"] for item in ANSWERABLE}}
 
 

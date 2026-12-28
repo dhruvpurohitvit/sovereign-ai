@@ -1,9 +1,8 @@
 """The agent records and the loop that runs one agent, with a scripted model and small stand-ins for other modules."""
 
 import json
-import sys
+import re
 import threading
-import types
 from pathlib import Path
 
 import pytest
@@ -13,7 +12,6 @@ from backend.contracts import (
     AgentRecord,
     Capability,
     ContextSegment,
-    Decision,
     Profile,
     ToolContext,
     ToolResult,
@@ -76,33 +74,6 @@ class FakeRegistry:
         if set(arguments) != set(self._specs[name].parameters["required"]):
             return ToolResult(ok=False, error="path is missing")
         return ToolResult(ok=True, value=self._handler(name, arguments), tainted=False)
-
-
-@pytest.fixture(autouse=True)
-def neighbours(monkeypatch):
-    """backend.context and backend.policy have their own tests; here only their contract counts."""
-
-    def build_messages(system, segments, history, user):
-        assert all(segment.tainted for segment in segments)
-        data = "\n".join(f"[{segment.source}] {segment.text}" for segment in segments)
-        return [
-            {"role": "system", "content": system},
-            {"role": "user", "content": data},
-            *history,
-            {"role": "user", "content": user},
-        ]
-
-    def tool_allowed(spec, context, granted):
-        if context.profile is Profile.CONFIDENTIAL and Capability.NETWORK in spec.capabilities:
-            return Decision(False, "confidential")
-        if context.web_content_present and Capability.WRITE in spec.capabilities:
-            return Decision(False, "web content")
-        return Decision(spec.capabilities <= granted, "granted")
-
-    for name, function in (("context", build_messages), ("policy", tool_allowed)):
-        module = types.ModuleType(f"backend.{name}")
-        setattr(module, function.__name__, function)
-        monkeypatch.setitem(sys.modules, module.__name__, module)
 
 
 @pytest.fixture
@@ -361,7 +332,7 @@ def test_twenty_agents_share_four_slots():
         name = request.messages[-1]["content"]
         if "tool:read_file" not in request.messages[1]["content"]:
             return {"tool": "read_file", "arguments": {"path": name}}
-        return {"answer": request.messages[1]["content"].rsplit("\n", 1)[-1]}
+        return {"answer": re.findall(r"secret of agent\d+", str(request.messages))[-1]}
 
     backend = FakeBackend(slots=4, script=script)
     scheduler = Scheduler(backend)
