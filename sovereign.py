@@ -420,12 +420,16 @@ def ensure_ollama() -> str:
 
 
 def pull_model(ollama: str, tag: str) -> int:
+    from backend import setup_models
+
     if not ollama_guard.ACTIVE:
-        return run([ollama, "pull", tag])
-    try:
-        return ollama_guard.pull(ollama, tag, timeout=6 * 3600).returncode
-    except (OSError, subprocess.TimeoutExpired):
-        return 1
+        code = run([ollama, "pull", tag])
+    else:
+        try:
+            code = ollama_guard.pull(ollama, tag, timeout=6 * 3600).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return 1
+    return code if code != 0 or setup_models.verify(tag) else 1
 
 
 def installed_models() -> set[str]:

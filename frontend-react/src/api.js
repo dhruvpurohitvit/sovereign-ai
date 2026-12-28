@@ -195,6 +195,7 @@ export const api = {
   downloadProgress: (downloadId) =>
     request(`/models/download/progress/${encodeURIComponent(downloadId)}`),
   downloadedModels: () => request("/models/downloaded"),
+  modelPresets: () => request("/models/presets"),
   pullModel: (modelName) =>
     request("/models/pull", { method: "POST", body: formData({ model_name: modelName }) }),
   loadModel: (filename) =>

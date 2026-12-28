@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import egress, model_config, ollama_guard, pairing
+from backend import egress, model_config, ollama_guard, pairing, setup_models
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -88,7 +88,7 @@ PROTECTED_PREFIXES = (
 # firewall (backend/egress.py), so only the owner may start them.
 OWNER_ONLY_PREFIXES = ("/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
 # Guests may not manage models or look at the machine.
-NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/system", "/sentry")
+NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/models/presets", "/system", "/sentry")
 if os.getenv("SOVEREIGN_EXPOSE_DOCS", "false").lower() == "true":
     PUBLIC_API_PATHS |= {"/docs", "/openapi.json", "/redoc"}
 
@@ -1020,6 +1020,18 @@ def download_progress(dl_id: str):
     return hf_manager.get_download_status(dl_id)
 
 
+@app.post("/models/download/cancel/{dl_id}")
+def cancel_download(dl_id: str):
+    return {"cancelled": hf_manager.cancel_download(dl_id)}
+
+
+@app.get("/models/presets")
+def model_presets():
+    """What fits this computer. Speeds are only given where they were measured on it."""
+    options = model_config.model_options()
+    return {"presets": model_config.presets(options), "models": options}
+
+
 @app.get("/models/downloaded")
 def list_downloaded_models():
     return hf_manager.list_local_downloaded_files()
@@ -1038,6 +1050,8 @@ def pull_model(model_name: str = Form(...)):
         raise HTTPException(status_code=502, detail=str(error)) from error
     if result.returncode != 0:
         raise HTTPException(status_code=502, detail=result.stderr or "Ollama pull failed")
+    if not setup_models.verify(model_name):
+        raise HTTPException(status_code=502, detail=f"{model_name} is damaged. Remove it and download it again.")
     return {"success": True, "model_id": model_name, "output": result.stdout}
 
 
@@ -1048,6 +1062,10 @@ def load_downloaded_model(filename: str = Form(...)):
     file_path = os.path.abspath(os.path.join(downloaded_dir, safe_filename))
     if os.path.commonpath([downloaded_dir, file_path]) != downloaded_dir or not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="Downloaded model file not found")
+    try:
+        hf_manager.check_before_loading(safe_filename)
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     model_tag = os.path.splitext(safe_filename)[0].lower().replace("_", "-").replace(".", "-")
     modelfile_path = os.path.join(downloaded_dir, f"Modelfile.{model_tag}")
