@@ -3,7 +3,6 @@ import os
 import secrets
 import shutil
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import threading
 import time
@@ -12,6 +11,7 @@ import bcrypt
 from fastapi import Cookie, HTTPException, status
 
 from backend.db import db
+from backend.workspace import session_folder, valid_session_id
 
 SESSION_COOKIE = "sovereign_session"
 SESSION_DAYS = int(os.getenv("AUTH_SESSION_DAYS", "7"))
@@ -82,9 +82,9 @@ def authenticate(username: str, password: str):
     }
     retention_days = (db.get_user(username) or {}).get("session_retention_days") or 30
     expired_sessions = db.cleanup_expired_sessions(username, retention_days)
-    workspace_root = Path(__file__).resolve().parent.parent / "workspace"
     for session_id in expired_sessions:
-        shutil.rmtree(workspace_root / f"session_{session_id}", ignore_errors=True)
+        if valid_session_id(session_id):  # an id stored by an older version could name another folder
+            shutil.rmtree(session_folder(session_id), ignore_errors=True)
     return user
 
 
