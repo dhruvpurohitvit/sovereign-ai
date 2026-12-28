@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.db import DEFAULT_DB_PATH, PROJECT_ROOT, DatabaseManager, db
+from backend.db import DEFAULT_DB_PATH, MIGRATIONS, PROJECT_ROOT, DatabaseManager, db
 from backend.jobs import JobQueue
 from backend.sharing import Sharing
 
@@ -276,8 +276,8 @@ def test_network_log(store):
     assert store.save_network_log(
         workbench_airgapped=False, workbench_status="X", workbench_external_count=1, system_airgapped=True,
         system_status="Y", system_external_count=0) == first + 1
-    assert sql(store, """SELECT workbench_airgapped, workbench_status, workbench_external_socket_count, system_airgapped,
-        system_status, system_external_socket_count
+    assert sql(store, """SELECT workbench_airgapped, workbench_status, workbench_external_socket_count,
+        system_airgapped, system_status, system_external_socket_count
         FROM network_logs WHERE id = ?""", first) == [(1, "OK", 0, 0, "OPEN", 3)]
 
 
@@ -368,6 +368,65 @@ def test_a_database_from_before_accounts_gets_the_missing_columns(tmp_path):
     store.save_network_log(True, "OK", 0, True, "OK", 0)
 
 
+# ------------------------------------------------------ schema and connections
+
+def test_the_file_uses_a_write_ahead_log_and_knows_its_version(store, old_file):
+    for manager in (store, DatabaseManager(old_file)):
+        assert sql(manager, "PRAGMA journal_mode") == [("wal",)]
+        assert sql(manager, "PRAGMA user_version") == [(len(MIGRATIONS),)]
+
+
+def test_a_message_or_file_cannot_belong_to_a_chat_that_does_not_exist(store):
+    with closing(store.get_connection()) as connection, pytest.raises(sqlite3.IntegrityError):
+        connection.execute("INSERT INTO messages (session_id, content) VALUES ('missing', 'text')")
+    store.save_message("chat", "user", "text")
+    with closing(store.get_connection()) as connection, pytest.raises(sqlite3.IntegrityError):
+        connection.execute("DELETE FROM sessions")
+
+
+def test_a_newer_database_is_refused_and_left_alone(store):
+    sql(store, "PRAGMA user_version = 999")
+    with pytest.raises(RuntimeError, match="newer version"):
+        DatabaseManager(store.db_path)
+    assert sql(store, "PRAGMA user_version") == [(999,)]
+
+
+def test_a_migration_that_fails_leaves_the_file_as_it_was(old_file, monkeypatch):
+    def broken(connection):
+        connection.execute("CREATE TABLE half_done (id)")
+        connection.execute("DELETE FROM messages")
+        raise ValueError("stopped")
+
+    monkeypatch.setattr("backend.db.MIGRATIONS", (*MIGRATIONS, broken))
+    with pytest.raises(ValueError):
+        DatabaseManager(old_file)
+    monkeypatch.undo()
+    store = DatabaseManager(old_file)
+    assert len(store.get_session_history("chat-a")) == 2
+    assert sql(store, "SELECT * FROM sqlite_master WHERE name = 'half_done'") == []
+
+
+def test_wildcards_never_revoke_a_device(store):  # the first version removed all of the user's devices here
+    store.create_auth_session("a" * 64, "anna", FUTURE)
+    assert store.delete_auth_session_for_user("anna", "%" * 12) == 0
+    assert store.delete_auth_session_for_user("anna", "_" * 64) == 0
+
+
+def test_an_expiry_date_without_a_time_zone_is_refused(store):  # the first version raised TypeError
+    store.create_auth_session("a" * 64, "anna", "2999-01-01T00:00:00")
+    assert store.get_auth_session("a" * 64) is None
+
+
+def test_deleted_text_is_overwritten(store):
+    store.save_message("chat", "user", "very-secret-sentence " * 500)
+    sql(store, "UPDATE sessions SET user_id = 'anna', created_at = ?", OLD_TIME)
+    sql(store, "PRAGMA wal_checkpoint(TRUNCATE)")
+    assert b"very-secret-sentence" in Path(store.db_path).read_bytes()
+    store.cleanup_expired_sessions("anna", 1)
+    sql(store, "PRAGMA wal_checkpoint(TRUNCATE)")
+    assert b"very-secret-sentence" not in Path(store.db_path).read_bytes()
+
+
 # -------------------------------------------------------- several writers at once
 
 def run_threads(targets):
@@ -425,3 +484,18 @@ def test_two_processes_write_at_once(tmp_path):
         assert child.returncode == 0
     saved = [row["content"] for row in DatabaseManager(file).get_session_history("shared")]
     assert sorted(saved) == sorted(f"{name}-{index}" for name in ("one", "two") for index in range(20))
+
+
+def test_two_processes_open_an_old_database_at_once(old_file):
+    code = "import sys; sys.stdin.readline(); from backend.db import db; db.save_message('chat-a', 'user', 'x')"
+    children = [subprocess.Popen([sys.executable, "-c", code], cwd=PROJECT_ROOT, stdin=subprocess.PIPE,
+                                 env=dict(os.environ, SOVEREIGN_DB_PATH=old_file)) for _ in range(2)]
+    for child in children:
+        child.stdin.write(b"go\n")
+        child.stdin.flush()
+    for child in children:
+        child.communicate(timeout=60)
+        assert child.returncode == 0
+    store = DatabaseManager(old_file)
+    assert len(store.get_session_history("chat-a")) == 4
+    assert sql(store, "PRAGMA user_version") == [(len(MIGRATIONS),)]
