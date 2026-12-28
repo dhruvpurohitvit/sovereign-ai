@@ -18,6 +18,7 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from collections import Counter
@@ -48,6 +49,10 @@ MAX_RESULT_CHARS = 12_000  # all cells and column names together; the answer has
 _MAX_VALUE = 100_000  # bytes in one value or row inside SQLite
 _MAX_FUNCTIONS = 100
 _MAX_EXPANSION = 50_000
+
+# A hostile sort can write over 1 GB of temporary files before the time limit; one query at a time keeps it at that.
+_one_query = threading.Lock()
+_MAX_WAIT = 10.0
 
 _FUNCTIONS = frozenset(
     "abs avg ceil coalesce count cume_dist current_date current_time current_timestamp date datetime dense_rank "
@@ -263,8 +268,10 @@ def _refresh(database: str, owner: str) -> None:
 
 def query(database: str | os.PathLike, sql: str, parameters: Sequence | Mapping = ()) -> dict:
     """Run one SELECT on a file made by `load_table`. Returns columns, rows and whether anything was cut off."""
-    deadline = time.monotonic() + MAX_SECONDS
     _check_text(sql)
+    if not _one_query.acquire(timeout=_MAX_WAIT):
+        raise TableError("Other queries are still running. Try again in a moment.")
+    deadline = time.monotonic() + MAX_SECONDS
     try:
         # as_uri escapes "?" and "#", so a folder name cannot add options to the address.
         with closing(sqlite3.connect(Path(os.path.abspath(database)).as_uri() + "?mode=ro", uri=True)) as connection:
@@ -275,6 +282,8 @@ def query(database: str | os.PathLike, sql: str, parameters: Sequence | Mapping 
             return _collect(connection.execute(sql, parameters))
     except (sqlite3.Error, sqlite3.Warning, ValueError, OverflowError, MemoryError) as error:
         raise TableError(_explain(error, deadline)) from None
+    finally:
+        _one_query.release()
 
 
 def _check_text(sql: str) -> None:
