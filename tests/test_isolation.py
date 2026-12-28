@@ -176,8 +176,13 @@ def test_an_argument_with_a_space_arrives_whole(folders):
 def test_permissions_are_taken_back_when_the_program_ends(folders):
     def permissions():
         said = subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(folders), "/T"], capture_output=True).stdout
-        # Windows may newly mark a right as inherited, "(I)", which changes nothing about who may do what.
-        return said.replace(b"(I)", b"").split()
+        # Who may do what on each file. Windows may newly mark a right as inherited, "(I)", or list it twice,
+        # and neither changes anything.
+        entries = [block.replace(b"(I)", b"").splitlines() for block in said.replace(b"\r", b"").split(b"\n\n")]
+        return [sorted({b" ".join(line.split()) for line in block}) for block in entries]
+
+    def differences():
+        return [(old, new) for old, new in zip(before, permissions(), strict=True) if old != new]
 
     before = permissions()
     child = isolation.start(ChildSpec("test", SORT, readable=(str(folders / "readable"),),
@@ -185,9 +190,9 @@ def test_permissions_are_taken_back_when_the_program_ends(folders):
     assert permissions() != before
     child.stdin.close()  # it ends by itself, and nobody calls wait()
     deadline = time.monotonic() + 10
-    while permissions() != before and time.monotonic() < deadline:
+    while differences() and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert permissions() == before
+    assert differences() == []
     child.wait(5)
     child.stdout.close()
 
