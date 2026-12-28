@@ -48,8 +48,9 @@ Windows and multiprocessing on Linux are not reported, so those are guarded sepa
 | A compiled library that opens its own socket (`grpcio` and `hf-xet` are installed) | Not seen | **Still not seen** | read |
 | Any address on the private network | Allowed by design | **Still allowed** | read |
 
-Refusals and internet windows are saved in `storage/egress.jsonl` with time, process, destination and reason. The file is
-limited to about 10 MB in two parts, so a flood pushes out the oldest entries. It is not tamper-proof until Phase 8.
+Refusals and internet windows are saved in `storage/audit.jsonl` with time, process, destination and reason. Each entry holds
+a hash of the one before, so a changed or missing entry is noticed. Whoever can write to the folder can recalculate the
+whole chain; only a copy kept elsewhere shows that. Old entries are kept, so the log grows without a limit.
 A window lasts at most 60 seconds for new connections, and a download already running may finish. During a window the
 thread may reach any address, not only Hugging Face (read).
 
