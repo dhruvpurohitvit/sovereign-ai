@@ -444,7 +444,7 @@ def installed_models() -> set[str]:
     return {name if ":" in name else f"{name}:latest" for name in names}
 
 
-def ensure_models(ollama: str, skip: bool) -> None:
+def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> None:
     step(5, "AI models for your GPU")
     sys.path.insert(0, str(ROOT))
     from backend import model_config  # needs the packages from step 2
@@ -456,6 +456,14 @@ def ensure_models(ollama: str, skip: bool) -> None:
         return tag if ":" in tag else f"{tag}:latest"
 
     have = installed_models()
+    missing = [role for role in model_config.ROLES
+               if not any(full(tag) in have for tag in model_config.candidates_for(role))]
+    if missing and not skip:
+        if ask or "download_models" not in config:
+            say("  Recommended for this computer: "
+                + ", ".join(dict.fromkeys(model_config.candidates_for(role)[0] for role in missing)))
+            config["download_models"] = ask_yes("Download them now (several GB)? You can also pick your own later.", True)
+        skip = not config["download_models"]
     chosen: dict[str, str] = {}
     for role in model_config.ROLES:
         options = model_config.candidates_for(role)
@@ -464,7 +472,6 @@ def ensure_models(ollama: str, skip: bool) -> None:
             chosen[role] = ready
             continue
         if skip:
-            say(f"  ! Skipped (--skip-models). Missing: {options[0]}")
             continue
         for tag in options:  # newest first; fall back if this Ollama does not have it
             if tag in chosen.values():
@@ -482,7 +489,11 @@ def ensure_models(ollama: str, skip: bool) -> None:
     grouped: dict[str, list[str]] = {}
     for role, tag in chosen.items():
         grouped.setdefault(tag, []).append(labels[role])
-    say("  ✓ " + " · ".join(f"{' + '.join(roles)}: {tag}" for tag, roles in grouped.items()))
+    if grouped:
+        say("  ✓ " + " · ".join(f"{' + '.join(roles)}: {tag}" for tag, roles in grouped.items()))
+    if len(chosen) < len(model_config.ROLES):
+        say("  - Not downloaded: " + ", ".join(dict.fromkeys(model_config.candidates_for(role)[0] for role in missing)))
+        say("    Add models in the app under Model hub, or run:  python sovereign.py setup")
 
 
 def ensure_embedding_model() -> None:
@@ -1004,7 +1015,7 @@ def setup(args, config: dict) -> None:
     ensure_packages()
     ensure_web_app()
     ollama = ensure_ollama()
-    ensure_models(ollama, args.skip_models)
+    ensure_models(ollama, args.skip_models, config, ask=args.command == "setup")
     ensure_embedding_model()
     check_sandbox()
     setup_internet(config, args.port, args.internet)

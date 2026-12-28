@@ -53,3 +53,6 @@ frontend-react/.vite/
 
 # Launcher state: config and the tray icon's secret control token
 .sovereign/
+
+# Node.js fetched by the one-line setup
+.node/

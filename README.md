@@ -54,17 +54,30 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 
 ## Quick start
 
-### Windows: double-click
+One line sets up everything. No Git, Python or Node.js needed first.
 
-1. Download this repository: **Code → Download ZIP** on [github.com/dhruvpurohitvit/sovereign-ai](https://github.com/dhruvpurohitvit/sovereign-ai) (or a release zip, which already has the web app built), and unzip it to a short path such as `C:\Sovereign`.
-2. Double-click **`Start Sovereign.bat`**.
+**Windows** (PowerShell, or the terminal in VS Code):
 
-### macOS / Linux
+```powershell
+irm https://raw.githubusercontent.com/dhruvpurohitvit/sovereign-ai/main/install.ps1 | iex
+```
+
+**macOS or Linux:**
 
 ```bash
-git clone https://github.com/dhruvpurohitvit/sovereign-ai && cd sovereign-ai
-./start.sh
+curl -fsSL https://raw.githubusercontent.com/dhruvpurohitvit/sovereign-ai/main/install.sh | bash
 ```
+
+Every change is tested on clean Windows and Linux machines. The Mac version has not been confirmed yet.
+
+It goes into the `Sovereign` folder in your home folder. The AI models are not part of the setup: it asks whether to download the ones that suit your computer, or you can choose your own later in the **Model hub**. Afterwards, type `sovereign` in a new terminal to start it. Run the same line again to update; your chats and files stay.
+
+<details>
+<summary>Without the one-line setup</summary>
+
+- **Windows:** download the ZIP from **Code → Download ZIP**, unzip it to a short path such as `C:\Sovereign`, and double-click **`Start Sovereign.bat`**.
+- **macOS or Linux:** `git clone https://github.com/dhruvpurohitvit/sovereign-ai && cd sovereign-ai && ./start.sh`
+</details>
 
 The first run sets up everything and tells you what it is doing:
 
@@ -74,7 +87,7 @@ The first run sets up everything and tells you what it is doing:
 | 2 | Installs the Python packages (a few minutes, once). |
 | 3 | Builds the web app (offers to install Node.js if it is missing; release zips skip this step). |
 | 4 | Installs and starts **Ollama**, which runs the models (offers to install it with winget / Homebrew / the official script). |
-| 5 | Downloads the models that fit your GPU, chosen from its memory (several GB, once). |
+| 5 | Finds the models that fit your GPU and asks whether to download them now (several GB, once). |
 | 6 | Downloads the small document-search model. |
 | 7 | Checks for Docker. Without it, everything works except running code. |
 | 8 | Asks whether friends on other networks should reach you. If yes, it sets up a free Tailscale Funnel address. |
@@ -89,7 +102,7 @@ Later runs start in seconds. A **tray icon** (menu bar on macOS) stays while it 
 - **Start when I sign in**: runs at login with no window
 - **Open logs folder** · **Quit**
 
-You can also use these commands: `python sovereign.py status`, `stop`, `setup`, `autostart on|off`, and options `--skip-models`, `--internet`, `--no-window`.
+You can also use these commands (after the one-line setup, type `sovereign` instead of `python sovereign.py`): `python sovereign.py status`, `stop`, `setup`, `autostart on|off`, and options `--skip-models`, `--internet`, `--no-window`.
 
 <details>
 <summary>Manual setup (for development)</summary>
@@ -357,7 +370,7 @@ tests/              unit and API tests that need no GPU or models
 ## Tests
 
 ```bash
-pytest tests          # 79 tests: job queue, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
+pytest tests          # 80 tests: job queue, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
 ```
 
 The `test_*.py` files in the repository root are older integration checks. Some need Ollama, Docker and the embedding model.

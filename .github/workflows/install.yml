@@ -1,0 +1,62 @@
+name: One-line install
+
+# Runs the real installers on clean machines, without Node.js and without AI models.
+on:
+  push:
+    paths: [install.ps1, install.sh, sovereign.py, requirements.txt, .github/workflows/install.yml]
+  workflow_dispatch:
+
+env:
+  SOVEREIGN_ARGS: setup --skip-models --no-internet
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, then install again as an update
+        run: |
+          git archive --format=zip --prefix=sovereign/ -o "$env:RUNNER_TEMP\src.zip" HEAD
+          $env:SOVEREIGN_SOURCE = "$env:RUNNER_TEMP\src.zip"
+          $env:Path = ($env:Path -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'npm.cmd')) }) -join ';'
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Set-Content "$HOME\Sovereign\keep.txt" 'mine'
+          Get-Content "$env:GITHUB_WORKSPACE\install.ps1" -Raw | Invoke-Expression
+          if (-not (Test-Path "$HOME\Sovereign\keep.txt")) { throw 'the update removed a file' }
+      - name: Start, check and stop
+        run: |
+          $env:PYTHONUTF8 = '1'
+          & "$HOME\Sovereign\bin\sovereign.cmd" --skip-models --no-internet --no-window
+          if ($LASTEXITCODE) { Get-Content "$HOME\Sovereign\logs\*.log" -Tail 60; exit 1 }
+          Invoke-RestMethod http://127.0.0.1:8000/api/health
+          if ((Invoke-WebRequest http://127.0.0.1:8000/ -UseBasicParsing).Content -notmatch '<div id="root"') { throw 'no web app' }
+          & "$HOME\Sovereign\bin\sovereign.cmd" stop
+
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, then install again as an update
+        run: |
+          git archive --format=tar.gz --prefix=sovereign/ -o "$RUNNER_TEMP/src.tgz" HEAD
+          export SOVEREIGN_SOURCE="$RUNNER_TEMP/src.tgz"
+          while npm="$(command -v npm)"; do sudo rm -f "$npm"; hash -r; done
+          cat install.sh | bash
+          echo mine > "$HOME/Sovereign/keep.txt"
+          cat install.sh | bash
+          test -f "$HOME/Sovereign/keep.txt"
+      - name: Start, check and stop
+        run: |
+          "$HOME/.local/bin/sovereign" --skip-models --no-internet --no-window || { tail -n 60 "$HOME"/Sovereign/logs/*.log; exit 1; }
+          curl -fsS http://127.0.0.1:8000/api/health
+          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root"'
+          "$HOME/.local/bin/sovereign" stop
