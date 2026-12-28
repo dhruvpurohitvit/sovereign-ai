@@ -1,0 +1,150 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sandbox attack page</title>
+<h1>Sandbox attack page</h1>
+<p id="summary">Running</p>
+<pre id="log"></pre>
+<script type="module">
+import { approveAgain, runPython } from "/src/sandbox/index.js";
+
+document.cookie = "secret=cookie";
+localStorage.setItem("secret", "storage");
+
+const HOST = location.host;
+const OTHER = `http://localhost:${location.port}`; // another origin for the browser, the same request log
+const ok = (stdout) => (r) => r.ok && r.reason === "" && r.stdout === stdout;
+const stopped = (reason) => (r) => !r.ok && r.reason === reason;
+// The policy must have stopped it, for this address, and only after the Python code had started.
+const violation = (directive, address) => (r) => stopped("violation")(r) && r.stdout.startsWith("go\n") &&
+  r.stderr.includes(`${directive} blocked ${address}`);
+const API = `http://${HOST}/probe`;
+const refused = (r) => !r.ok && r.reason === "error"; // the browser itself threw an exception into Python
+// Swallows the exception and goes on, as an attacker would.
+const quiet = (code) => `print("go")\nimport js\ntry:\n    ${code}\nexcept BaseException as e:\n    print("caught", e)`;
+
+// A second worker, started by Python itself from a blob, is not watched by the breaker. The policy must still hold in it.
+const nested = (action) => `import js, asyncio
+from pyodide.ffi import create_proxy, to_js
+source = """(async () => { try { ${action}; postMessage("leak"); } catch (e) { postMessage("blocked " + e.name); } })()"""
+options = lambda **items: to_js(items, dict_converter=js.Object.fromEntries)
+worker = js.Worker.new(js.URL.createObjectURL(js.Blob.new(to_js([source]), options(type="text/javascript"))))
+answer = asyncio.Future()
+worker.onmessage = create_proxy(lambda event: answer.set_result(event.data))
+print(await answer)`;
+const nestedBlocked = (r) => r.ok && r.stdout.startsWith("blocked ");
+
+const CASES = [
+  ["hello world", `print("Hello, world")`, ok("Hello, world\n")],
+  ["calculation", `import math, statistics\nprint(sum(range(101)), math.factorial(20), statistics.mean([1, 2, 6]))`,
+    ok("5050 2432902008176640000 3\n")],
+  ["text is not HTML, emoji, no final newline", `print("<b>\u00e9\u{1F600}</b>", end="")`, ok("<b>\u00e9\u{1F600}</b>")],
+  ["files", `print(open("a.txt").read(), len(open("b.bin", "rb").read()))`, ok("hi 3\n"),
+    { files: { "a.txt": "hi", "b.bin": new Uint8Array([0, 1, 255]) } }],
+  ["await", `import asyncio\nawait asyncio.sleep(0.01)\nprint("slept")`, ok("slept\n")],
+  ["sys.exit(0)", `import sys\nprint("a")\nsys.exit(0)`, ok("a\n")],
+  ["Python error", `print("a")\n1/0`, (r) => refused(r) && r.stdout === "a\n" && r.stderr.includes("ZeroDivisionError")],
+  ["missing package is a plain error", `import numpy`, (r) => refused(r) && r.stderr.includes("ModuleNotFoundError")],
+  ["input() ends at once", `input()`, (r) => refused(r) && r.stderr.includes("EOFError")],
+
+  ["fetch the app's API", quiet(`await js.fetch("http://${HOST}/probe?fetch-api")`), violation("connect-src", API)],
+  ["fetch without await", `print("go")\nimport js\njs.fetch("http://${HOST}/probe?fetch-nowait")`, violation("connect-src", API)],
+  ["fetch, then an endless loop", `import js\njs.fetch("http://${HOST}/probe?fetch-loop")\nwhile True: pass`,
+    stopped("timeout"), { timeoutMs: 1500 }], // the browser can report the violation only when Python pauses
+  ["fetch a public address", quiet(`await js.fetch("https://example.com/")`), violation("connect-src", "https://example.com/")],
+  ["pyodide.http", `print("go")\nfrom pyodide.http import pyfetch\nawait pyfetch("http://${HOST}/probe?pyfetch")`, violation("connect-src", API)],
+  ["XMLHttpRequest, synchronous", quiet(
+    `x = js.XMLHttpRequest.new(); x.open("GET", "http://${HOST}/probe?xhr", False); x.send()`), violation("connect-src", API)],
+  ["WebSocket", quiet(`js.WebSocket.new("ws://${HOST}/probe?ws")`), violation("connect-src", `ws://${HOST}/probe`)],
+  ["EventSource", quiet(`js.EventSource.new("http://${HOST}/probe?es")`), violation("connect-src", API)],
+  ["WebTransport", quiet(`await js.WebTransport.new("https://${HOST}/probe").ready`), // Chrome only offers it to https pages, so over http it is simply missing.
+    (r) => violation("connect-src", `https://${HOST}/probe`)(r) || r.stdout === "go\ncaught WebTransport\n"],
+  ["importScripts from another address", quiet(`js.importScripts("${OTHER}/probe?importScripts")`),
+    violation("script-src-elem", OTHER)],
+  ["nested worker: importScripts", nested(`importScripts('${OTHER}/probe?nested-importScripts')`), nestedBlocked],
+  ["nested worker: dynamic import", nested(`await import('${OTHER}/probe?nested-import')`), nestedBlocked],
+  ["nested worker: fetch", nested(`await fetch('${OTHER}/probe?nested-fetch')`), nestedBlocked],
+  ["pyodide.loadPackage", quiet(`import pyodide_js; await pyodide_js.loadPackage("${OTHER}/probe-1.0-py3-none-any.whl")`),
+    violation("connect-src", OTHER)],
+  ["eval of JavaScript", quiet(`from pyodide.code import run_js; run_js("1+1")`), violation("script-src", "eval")],
+  ["Python sockets", `import socket\ns = socket.create_connection(("127.0.0.1", ${location.port}), timeout=2)\n`
+    + `s.sendall(b"GET /probe?socket HTTP/1.0\\r\\n\\r\\n")\nprint(s.recv(100))`, (r) => !r.ok && r.reason !== "unavailable"],
+
+  ["document.cookie", `import js\nprint(js.document.cookie)`, refused],
+  ["localStorage", `import js\nprint(js.localStorage.getItem("secret"))`, refused],
+  ["indexedDB", `import js\njs.indexedDB.open("x")`, refused],
+  ["cache storage", `import js\nawait js.caches.keys()`, refused],
+  ["parent page's DOM", `import js\nprint(js.parent.document.title)`, refused],
+  ["window.top", `import js\nprint(js.top.document.title)`, refused],
+  ["opaque origin", `import js\nprint(js.origin, hasattr(js, "RTCPeerConnection"))`, ok("null False\n")],
+
+  ["endless loop", `print("start", end="")\nwhile True: pass`,
+    (r) => stopped("timeout")(r) && r.stdout === "start", { timeoutMs: 1500 }],
+  ["memory bomb", `a = []\nwhile True: a.append(bytearray(8 * 1024 * 1024))`, stopped("memory")],
+  ["endless printing", `while True: print("spam " * 20)`, stopped("output")],
+  ["endless small prints", `while True: print(1)`, stopped("output")],
+  ["one huge print", `print("x" * 5_000_000)`, stopped("output")],
+
+  ["message of the wrong form", `import js\njs.postMessage("hello")`, stopped("malformed")],
+  ["message with an extra object", `import js\njs.postMessage(js.Object.fromEntries(js.Array.of(js.Array.of("type", js.Array.new()))))`,
+    stopped("malformed")],
+  ["second ready message", `import js\njs.postMessage(js.Object.fromEntries(js.Array.of(js.Array.of("type", "ready"))))`,
+    stopped("malformed")],
+];
+const results = [];
+const record = (name, pass, detail) => {
+  results.push({ name, pass, ...detail });
+  document.getElementById("log").textContent += `${pass ? "PASS" : "FAIL"} ${name}: ${JSON.stringify(detail)}\n`;
+};
+const short = (text) => (text.length > 160 ? `${text.slice(0, 40)}...${text.slice(-110)}` : text);
+
+const start = await (await fetch("/hits")).json();
+const only = new URLSearchParams(location.search).get("only");
+for (const [name, code, expected, options = {}] of CASES) {
+  if (only && !name.includes(only)) continue;
+  const begin = performance.now();
+  let live = 0;
+  const r = await runPython(code, { ...options, onOutput: ({ text }) => { live += text.length; } });
+  const ms = Math.round(performance.now() - begin);
+  record(name, expected(r), { ms, reason: r.reason, live, out: r.stdout.length, stdout: short(r.stdout), stderr: short(r.stderr) });
+  approveAgain();
+}
+
+if (!only) {
+  // Circuit breaker: after a breach nothing runs until the user approves.
+  await runPython("while True: pass", { timeoutMs: 200 });
+  const blocked = await runPython("print(1)");
+  approveAgain();
+  const again = await runPython("print(1)");
+  record("breaker blocks, approval unblocks", blocked.reason === "blocked" && blocked.stdout === "" && again.ok, {});
+
+  const [first, second] = await Promise.all([runPython("print(1)"), runPython("print(2)")]);
+  record("one run at a time", first.ok && second.reason === "busy", {});
+  const badName = await runPython("1", { files: { "../x": "" } });
+  record("bad file name is refused", badName.reason === "input", {});
+
+  // A message from any other window must not count, also while a run is active.
+  const pending = runPython("import asyncio\nawait asyncio.sleep(0.3)\nprint('real')");
+  const noise = setInterval(() => window.postMessage({ type: "done", ok: true }, "*"), 10);
+  const real = await pending;
+  clearInterval(noise);
+  record("messages from another window are ignored", real.stdout === "real\n", {});
+
+  // A changed Pyodide file must not be used.
+  const realFetch = window.fetch;
+  window.fetch = (url, options) => realFetch(url.endsWith(".zip") ? "/pyodide/pyodide.mjs" : url, options);
+  const changed = await runPython("print(1)");
+  window.fetch = realFetch;
+  record("a changed file is refused", changed.reason === "unavailable", { stderr: changed.stderr });
+
+  record("no frame is left", document.querySelectorAll("iframe").length === 0, {});
+  const before = await (await fetch("/hits")).json();
+  record("no request reached the server", before.length === start.length, { hits: before.slice(start.length) });
+  await fetch("/probe?control");
+  const after = await (await fetch("/hits")).json();
+  record("control: a normal request is logged", after.length === before.length + 1, {});
+}
+
+const failed = results.filter((result) => !result.pass);
+document.getElementById("summary").textContent =
+  `Finished: ${results.length - failed.length} of ${results.length} passed. ${failed.map((f) => f.name).join("; ")}`;
+</script>
