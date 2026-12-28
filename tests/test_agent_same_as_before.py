@@ -5,6 +5,7 @@ import pytest
 
 from backend.agent import SovereignAgent
 from backend.model_manager import model_manager
+from backend.router import TaskRouter
 
 
 @pytest.fixture
@@ -51,3 +52,21 @@ def test_thinking_is_announced_after_a_split_tag(agent):
     told = []
     agent._generate(types.SimpleNamespace(stream=lambda messages: iter(pieces)), [], lambda *event: told.append(event))
     assert told == [("text", "<th"), ("thinking", "")]
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ('```json\n[{"n": 1}, {"n": 2}]\n```', {}),  # a list in a fence is not used: the callers need an object
+    ('```json\n[{"n": 1}]\n```', {"n": 1}),
+    ('```json\n"a"', {}),
+])
+def test_only_an_object_comes_out_of_a_fence(agent, answer, expected):
+    assert agent._extract_json(answer, {}) == expected
+
+
+@pytest.mark.parametrize("prompt, role", [
+    ("who writes a basic program?", "coder"),
+    ("solve in python", "general"),
+    ("solve this in python", "coder"),
+])
+def test_router_wording(prompt, role):
+    assert TaskRouter().route_role(prompt) == role

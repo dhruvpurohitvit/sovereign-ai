@@ -15,14 +15,15 @@ _LANGUAGE = r"(?:python|java|javascript|js|c\+\+|cpp|c)"
 
 class TaskRouter:
     VISION_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".pdf"})
+    # Which files the coding model should answer about. intent.py lists the languages the sandbox can run.
     CODE_EXTENSIONS = frozenset({".py", ".js", ".java", ".cpp", ".c", ".html", ".css", ".sql", ".sh", ".json"})
     VISION_KEYWORDS = ("image", "photo", "picture", "screenshot", "diagram", "graph", "chart", "visual")
     CODE_PATTERNS = tuple(re.compile(pattern) for pattern in (
         r"\b(?:write|create|generate|give me|provide).*code\b",
         rf"\b(?:{_LANGUAGE}|html|css|sql) (?:program|code|script)\b",
-        rf"\b(?:write|generate)\b.*{_LANGUAGE} (?:program|script)\b",
+        rf"\b(?:write|generate).*{_LANGUAGE} (?:program|script)\b",
         rf"\b(?:write|create) (?:a )?program in {_LANGUAGE}(?!\w)",
-        rf"\b(?:solve|implement)\b.* in {_LANGUAGE}(?!\w)",
+        rf"\b(?:solve|implement) .* in {_LANGUAGE}(?!\w)",
         r"\b(?:debug|fix|refactor|run) (?:this )?code\b",
         r"\brun (?:this )?(?:program|script)\b",
         r"\bexplain this code\b",
