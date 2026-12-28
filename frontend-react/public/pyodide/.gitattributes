@@ -1,0 +1,3 @@
+# The hashes in src/sandbox/manifest.js need these bytes unchanged on every system.
+pyodide.* -text
+*.zip binary
