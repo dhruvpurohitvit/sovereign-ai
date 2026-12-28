@@ -35,7 +35,7 @@ def _model_prompt(kind: str, state: dict) -> str:
 
 
 class Artifacts:
-    """Needs `workspace_base` and `detect_artifact_intent` from the class it is mixed into."""
+    """Needs `workspace_base`, `detect_artifact_intent` and `_clean_code` from the class it is mixed into."""
 
     def get_workspace_path(self, session_id: str) -> str:
         """The session's own folder, created when missing. The id can never point outside `workspace_base`."""
@@ -48,7 +48,8 @@ class Artifacts:
 
     def _extract_json(self, text: str, fallback: dict) -> dict:
         """The JSON in a model's answer, also inside a code fence or between sentences, else `fallback`."""
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip())
+        # When _clean_code finds a block, only that block is searched: JSON outside it is lost.
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", self._clean_code(text))
         for candidate in (text, text[text.find("{"):text.rfind("}") + 1]):
             try:
                 return json.loads(candidate)
