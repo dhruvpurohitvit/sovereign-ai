@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shutil
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from backend import hardware, model_config, ollama_guard
@@ -50,30 +51,55 @@ def damaged_files(tag: str, folder: Path | None = None) -> list[str]:
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise ValueError(f"Ollama's file list for {tag} names an unknown kind of checksum")
         try:
-            with open(folder / "blobs" / digest.replace(":", "-"), "rb") as file:
-                if hashlib.file_digest(file, "sha256").hexdigest() != digest.removeprefix("sha256:"):
-                    damaged.append(digest)
+            if hardware.file_sha256(folder / "blobs" / digest.replace(":", "-")) != digest.removeprefix("sha256:"):
+                damaged.append(digest)
         except FileNotFoundError:
             damaged.append(digest)
     return damaged
 
 
-def verify(tag: str) -> bool:
-    """Check a model that was just pulled and say what was found. False only when it is really damaged."""
+def _remove(tag: str) -> bool:
+    """Delete a damaged model through Ollama. True only when Ollama no longer lists it."""
+    request = urllib.request.Request(f"{model_config.OLLAMA_URL}/api/delete", method="DELETE",
+                                     data=json.dumps({"model": tag}).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(request, timeout=30).close()
+    except urllib.error.HTTPError:
+        pass  # 404 when it is already gone; the list below decides
+    except OSError:
+        return False
+    try:
+        with urllib.request.urlopen(f"{model_config.OLLAMA_URL}/api/tags", timeout=5) as response:
+            left = {model["name"] for model in json.load(response)["models"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return (tag if ":" in tag else f"{tag}:latest") not in left
+
+
+def check_pull(tag: str) -> tuple[bool, str]:
+    """(may be used, what was found) for a model that was just pulled. A damaged one is removed."""
     if not ollama_guard.is_this_computer(model_config.OLLAMA_URL):
-        print(f"  {tag} is on another computer, so its files were not checked.")
-        return True
+        return True, f"{tag} is on another computer, so its files were not checked."
     try:
         damaged = damaged_files(tag)
-    except (OSError, ValueError) as error:  # for example a Linux service whose folder we may not read
-        print(f"  ! The files of {tag} could not be checked: {error}")
-        return True
-    if damaged:
-        print(f"  ! {tag} is damaged: {len(damaged)} file(s) do not match their checksum. "
-              f"Remove it with `ollama rm {tag}` and download it again.")
-        return False
-    print(f"  {tag}: every file matches its checksum.")
-    return True
+    except (OSError, ValueError) as error:
+        model_config.set_verified(tag, False)
+        advice = (" If Ollama was installed just now, sign out and in once, so that you may read its folder."
+                  if isinstance(error, PermissionError) else "")
+        return False, f"The files of {tag} could not be checked, so it is not used: {error}.{advice}"
+    model_config.set_verified(tag, not damaged)
+    if not damaged:
+        return True, f"{tag}: every file matches its checksum."
+    end = ("It was removed; download it again." if _remove(tag) else
+           f"It could not be removed and will not be used. Remove it with `ollama rm {tag}`.")
+    return False, f"{tag} is damaged: {len(damaged)} file(s) do not match their checksum. {end}"
+
+
+def verify(tag: str) -> bool:
+    good, found = check_pull(tag)
+    print(f"  {'' if good else '! '}{found}")
+    return good
 
 
 def main() -> int:

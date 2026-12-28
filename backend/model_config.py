@@ -32,6 +32,7 @@ import os
 import time
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 from backend import hardware, ollama_guard
 
@@ -128,7 +129,7 @@ def _qwen(tag: str, download_bytes: int, card: str, **details) -> Candidate:
 CANDIDATES: tuple[Candidate, ...] = (
     _qwen("qwen3:1.7b", 1_359_292_957, "Qwen3-1.7B", brain=True),
     _qwen("qwen3-vl:2b", 1_889_519_136, "Qwen3-VL-2B-Instruct"),
-    # Since 2507 these two tags are the "Thinking" models, which is why the presets do not use them.
+    # Since 2507 qwen3:4b and qwen3:30b are the "Thinking" models, which is why the presets do not use them.
     _qwen("qwen3:4b", 2_497_293_444, "Qwen3-4B-Thinking-2507"),
     _qwen("qwen3.5:4b", 3_324_173_757, "Qwen3.5-4B", brain=True, needs_ollama="0.30.0"),
     _qwen("qwen3-vl:4b", 3_336_618_981, "Qwen3-VL-4B-Instruct"),
@@ -181,19 +182,40 @@ def _full_tag(name: str) -> str:
     return name if ":" in name else f"{name}:latest"
 
 
+# Models whose files were damaged or could not be checked after the pull. Kept on disk, so that a restart remembers.
+UNVERIFIED = Path(__file__).resolve().parent.parent / ".sovereign" / "unverified_models.json"
+
+
+def unverified_models() -> set[str]:
+    try:
+        return set(json.loads(UNVERIFIED.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def set_verified(tag: str, verified: bool) -> None:
+    before = unverified_models()
+    after = before - {_full_tag(tag)} if verified else before | {_full_tag(tag)}
+    if after != before:
+        UNVERIFIED.parent.mkdir(parents=True, exist_ok=True)
+        new = UNVERIFIED.with_suffix(".new")
+        new.write_text(json.dumps(sorted(after)), encoding="utf-8")
+        os.replace(new, UNVERIFIED)
+
+
 def installed_models(max_age: float = 30) -> set[str]:
-    """Tags Ollama has on disk (cached briefly; empty when Ollama is not reachable)."""
+    """Tags Ollama has on disk and that may be used (cached briefly; empty when Ollama is not reachable)."""
     global _installed_cache
     stamp, names = _installed_cache
     if time.monotonic() - stamp < max_age:
-        return names
+        return names - unverified_models()
     try:
         with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=2) as response:
             names = {_full_tag(m["name"]) for m in json.load(response).get("models", [])}
     except Exception:
         names = set()
     _installed_cache = (time.monotonic(), names)
-    return names
+    return names - unverified_models()
 
 
 def candidates_for(role: str) -> tuple[str, ...]:
@@ -206,6 +228,10 @@ def candidates_for(role: str) -> tuple[str, ...]:
     if role != "vision" and os.getenv("SOVEREIGN_PRESET", "").strip():
         chosen = active_preset_model()
         return (chosen, *(tag for tag in options if tag != chosen))
+    if os.getenv("SOVEREIGN_TIER", "").strip().lower() in ("", "auto"):
+        # The tier was only a guess from the card. A smaller model that is already here is used before a download.
+        smaller = TIERS[TIERS.index(active_tier()) + 1:]
+        options = tuple(dict.fromkeys([*options, *(tag for tier in smaller for tag in tier.models[role])]))
     return options
 
 
@@ -244,6 +270,8 @@ _SYSTEM_WITH_EXPERTS = 8_000_000_000  # the same, with room to keep working besi
 _CPU_LIMITS = {"balanced": 4_000_000_000, "smartest": 6_000_000_000}
 
 # With a measurement from this computer: slower than this (tokens per second), or worse at tools, is not offered.
+# 15 is about twice as fast as people read. At 5 the text still keeps up with a careful reader.
+# Below 0.6 a model fails more than two of five tool tasks, and an agent chains several of them.
 _SLOWEST = {"balanced": 15.0, "smartest": 5.0}
 _LOWEST_TOOL_ACCURACY = 0.6
 
@@ -261,8 +289,7 @@ class Option:
     licence_source: str
     licence_checked: str
     installed: bool
-    speed: str  # "measured here" | "not measured yet"
-    tokens_per_second: float | None = None
+    tokens_per_second: float | None = None  # None: not measured yet
     first_token_s: float | None = None
     tool_accuracy: float | None = None
     needs_ollama: str = ""
@@ -288,7 +315,8 @@ def _fit(candidate: Candidate, computer: hardware.Hardware, installed: bool) -> 
     free = computer.disk_free_bytes
     if not installed and free is not None and size > free:
         return False, "none", f"The download is {_gb(size)}, but only {_gb(free)} is free on the disk"
-    if vram:
+    # A card that cannot hold even the smallest model is no help, so the processor does the work.
+    if vram and vram >= CANDIDATES[0].download_bytes + _CONTEXT + _SCREEN:
         need = size + _CONTEXT + _SCREEN
         if need <= vram:
             return True, "gpu", f"Needs about {_gb(need)} of the graphics card's {_gb(vram)}"
@@ -326,11 +354,12 @@ def model_options(
             why = {"gpu": "Ran completely on the graphics card here", "ram": "Ran on the processor here",
                    "gpu+ram": "Ran here partly on the graphics card and partly on the processor"}[placement]
         options.append(Option(
-            candidate.tag, fits, why, placement, candidate.download_bytes, candidate.licence, candidate.source,
-            candidate.checked, have, "measured here" if result else "not measured yet",
-            result["generation_tokens_per_s"]["median"] if result else None,
-            result["first_token_s"]["median"] if result else None,
-            result["tool_accuracy"] if result else None, candidate.needs_ollama,
+            tag=candidate.tag, fits=fits, why=why, placement=placement, download_bytes=candidate.download_bytes,
+            licence=candidate.licence, licence_source=candidate.source, licence_checked=candidate.checked,
+            installed=have, needs_ollama=candidate.needs_ollama,
+            tokens_per_second=result["generation_tokens_per_s"]["median"] if result else None,
+            first_token_s=result["first_token_s"]["median"] if result else None,
+            tool_accuracy=result["tool_accuracy"] if result else None,
         ))
     return options
 
@@ -344,7 +373,7 @@ def presets(options: list[Option] | None = None) -> dict[str, Preset]:
     # A mixture of experts that spills into RAM is only a proposal until it was measured here.
     proven = [o for o in usable if o.placement != "gpu+ram" or o.tokens_per_second is not None]
     if not proven:
-        smallest = next((o for o in brain_options if o.fits), brain_options[0])
+        smallest = next((o for o in brain_options if o.fits and o.placement != "gpu+ram"), brain_options[0])
         why = smallest.why if smallest.fits else f"Nothing fits well; this is the smallest model. {smallest.why}"
         return {name: Preset(name, smallest.tag, smallest.fits, why) for name in PRESETS}
 
