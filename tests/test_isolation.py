@@ -12,12 +12,11 @@ import subprocess
 import sys
 import threading
 import time
-import types
 from pathlib import Path
 
 import pytest
 
-from backend import egress, isolation
+from backend import audit, egress, isolation
 from backend.contracts import ChildSpec, IsolationError
 
 WINDOWS = sys.platform == "win32"
@@ -43,12 +42,14 @@ isolated = pytest.mark.skipif(bool(WHY_NOT) and not WINDOWS, reason=WHY_NOT or "
 
 @pytest.fixture(autouse=True)
 def log(monkeypatch):
-    """A stand-in for backend/audit.py that keeps the entries in a list."""
-    entries = []
-    fake = types.ModuleType("backend.audit")
-    fake.record = lambda event, **fields: entries.append({"event": event, **fields})
-    monkeypatch.setitem(sys.modules, "backend.audit", fake)
-    monkeypatch.setattr(sys.modules["backend"], "audit", fake, raising=False)
+    """The audit entries of a test, which are also written to the test's own log."""
+    entries, write = [], audit.record
+
+    def record(event, **fields):
+        entries.append({"event": event, **fields})
+        return write(event, **fields)
+
+    monkeypatch.setattr(audit, "record", record)
     return entries
 
 
@@ -174,7 +175,9 @@ def test_an_argument_with_a_space_arrives_whole(folders):
 @pytest.mark.skipif(not WINDOWS, reason="Linux grants nothing on the files themselves")
 def test_permissions_are_taken_back_when_the_program_ends(folders):
     def permissions():
-        return subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(folders), "/T"], capture_output=True).stdout
+        said = subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(folders), "/T"], capture_output=True).stdout
+        # Windows may newly mark a right as inherited, "(I)", which changes nothing about who may do what.
+        return said.replace(b"(I)", b"").split()
 
     before = permissions()
     child = isolation.start(ChildSpec("test", SORT, readable=(str(folders / "readable"),),
@@ -284,11 +287,10 @@ def test_kill_ends_the_whole_tree():
 def test_the_child_dies_with_its_parent_and_not_with_a_thread(from_a_thread):
     """A second Sovereign is killed the hard way, with no chance to clean up."""
     parent = (
-        "import sys, threading, time, types\n"
+        "import sys, threading, time\n"
         "sys.path.insert(0, sys.argv[1])\n"
-        "fake = types.ModuleType('backend.audit'); fake.record = lambda *_, **__: None\n"
-        "import backend; sys.modules['backend.audit'] = backend.audit = fake\n"
-        "from backend import isolation\n"
+        "from backend import audit, isolation\n"
+        "audit.record = lambda *_, **__: None\n"
         "from backend.contracts import ChildSpec\n"
         "def run():\n"
         "    global child\n"
@@ -306,24 +308,31 @@ def test_the_child_dies_with_its_parent_and_not_with_a_thread(from_a_thread):
         isolation._undo_leftovers()
 
 
+def refusals(folder):
+    """What the outbound firewall refused, read from the audit log."""
+    lines = (folder / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    return [entry for entry in map(json.loads, lines) if entry["event"].startswith("egress") and entry["outcome"] == "refused"]
+
+
 @isolated
 def test_the_firewall_sees_the_start(tmp_path, monkeypatch):
     monkeypatch.setenv("SOVEREIGN_DB_PATH", str(tmp_path / "test.db"))
     assert egress.install()
     try:
         assert output(shell("echo hi")).strip() == "hi"
-        assert not (tmp_path / "egress.jsonl").exists()
+        assert refusals(tmp_path) == []
         # Without Sovereign's own launcher it is refused like every other program.
         monkeypatch.setattr(egress, "starting_child", contextlib.nullcontext)
         with pytest.raises(egress.ProcessBlocked):
             isolation._launch(ChildSpec("test", SHELL))
     finally:
         egress.uninstall()
-    entries = [json.loads(line) for line in (tmp_path / "egress.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert [entry["action"] for entry in entries] == ["blocked"]
+    assert len(refusals(tmp_path)) == 1
 
 
 def test_nothing_starts_where_isolation_is_impossible(monkeypatch):
+    # The log module chose its file lock for this system, so it cannot write while the platform is faked.
+    monkeypatch.setattr(audit, "record", lambda *_, **__: {})
     monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(IsolationError, match="on this system"):
         isolation.start(ChildSpec("test", SHELL))

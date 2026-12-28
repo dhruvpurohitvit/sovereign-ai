@@ -261,7 +261,7 @@ What makes answers feel quick:
 
 | Tier | GPU memory | Chat + code | Photos and PDFs |
 |---|---|---|---|
-| small | under 8 GB, or CPU | `qwen3:4b` | `qwen3-vl:4b` (or `qwen2.5vl:3b`) |
+| small | under 8 GB, or CPU | `qwen3:4b` | `qwen3-vl:4b` (or `qwen3-vl:2b`) |
 | **medium** | 8–12 GB (RTX 4060/4070 laptops) | **`qwen3:8b`** | `qwen3-vl:8b` (or `qwen2.5vl:7b`) |
 | large | 16 GB+ | `qwen3:14b` | `qwen3-vl:8b` (or `qwen2.5vl:7b`) |
 | max (only if you ask) | 24 GB, or 8 GB + 32 GB RAM | `qwen3:30b` (30B mixture-of-experts) | `qwen3-vl:8b` |
@@ -350,7 +350,7 @@ backend/
   auth.py           accounts, sessions, login lockout, first-run setup
   model_config.py   model per role and GPU tier
   router.py         decides general / code / vision for a request
-  agent.py          LangGraph agent: RAG → route → generate → sandbox → self-correct → save
+  agent/            LangGraph agent, one file per job: RAG → route → generate → sandbox → self-correct → save
   rag_engine.py     ChromaDB document search, scoped to the owner
   tools/            Docker sandbox, Word/PowerPoint/CSV generation
   sharing.py        roles, invite codes, guest limits, privacy modes
@@ -372,10 +372,10 @@ tests/              unit and API tests that need no GPU or models
 ## Tests
 
 ```bash
-pytest tests          # 80 tests: job queue, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
+pytest tests          # job queue, agent behaviour, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
 ```
 
-The `test_*.py` files in the repository root are older integration checks. Some need Ollama, Docker and the embedding model.
+The remaining `test_*.py` files in the repository root are older integration checks and go away as `tests/` replaces them. Some need Ollama, Docker and the embedding model.
 
 ---
 

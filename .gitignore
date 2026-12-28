@@ -40,10 +40,10 @@ Thumbs.db
 .mypy_cache/
 
 # Large local models
-models/
+/models/
 # App state (users, sessions, jobs) and downloaded model weights
 storage/
-models/downloads/
+/models/downloads/
 logs/
 
 # Frontend build output and dependencies

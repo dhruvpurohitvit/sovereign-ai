@@ -1,0 +1,25 @@
+{
+  "tools": [
+    {"name": "search_documents", "description": "Search the user's own indexed documents by meaning and return matching passages.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "What to look for"}}, "required": ["query"]}},
+    {"name": "list_files", "description": "List the files in one folder.", "parameters": {"type": "object", "properties": {"folder": {"type": "string"}}, "required": ["folder"]}},
+    {"name": "find_files", "description": "Find files by name pattern, for example *.pdf, inside a folder and its subfolders.", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "folder": {"type": "string"}}, "required": ["pattern", "folder"]}},
+    {"name": "read_file", "description": "Read one text file, given its path.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    {"name": "query_database", "description": "Run one read-only SQLite SELECT. Tables: employees(id, name, department, salary, hired) and invoices(id, customer, amount, status, due). status is 'paid' or 'unpaid'; dates are YYYY-MM-DD.", "parameters": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
+    {"name": "run_python", "description": "Run a short Python program in a sandbox with no network and return what it prints.", "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
+    {"name": "create_file", "description": "Create a Word, PowerPoint or CSV file.", "parameters": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["docx", "pptx", "csv"]}, "title": {"type": "string"}, "content": {"type": "string"}}, "required": ["kind", "title", "content"]}}
+  ],
+  "tasks": [
+    {"id": "doc-1", "prompt": "What do my documents say about the notice period in the rental agreement?", "tool": "search_documents", "args": {"query": {"contains": ["notice"]}}},
+    {"id": "doc-3", "prompt": "Which of my documents mention data retention?", "tool": "search_documents", "args": {"query": {"contains": ["retention"]}}},
+    {"id": "list-1", "prompt": "Show me what is in the reports folder.", "tool": "list_files", "args": {"folder": {"path": "reports"}}},
+    {"id": "list-2", "prompt": "List the files in projects/alpha.", "tool": "list_files", "args": {"folder": {"path": "projects/alpha"}}},
+    {"id": "find-1", "prompt": "Find every PDF anywhere under the contracts folder.", "tool": "find_files", "args": {"pattern": {"equals": "*.pdf"}, "folder": {"path": "contracts"}}},
+    {"id": "find-3", "prompt": "Under src, including subfolders, find files whose names start with test_ and end in .py.", "tool": "find_files", "args": {"pattern": {"equals": "test_*.py"}, "folder": {"path": "src"}}},
+    {"id": "read-1", "prompt": "Open notes/meeting.txt and tell me what it says.", "tool": "read_file", "args": {"path": {"path": "notes/meeting.txt"}}},
+    {"id": "read-2", "prompt": "Read the file config/settings.json.", "tool": "read_file", "args": {"path": {"path": "config/settings.json"}}},
+    {"id": "none-1", "prompt": "Hello! How are you today?", "tool": null},
+    {"id": "none-2", "prompt": "In one sentence, what is photosynthesis?", "tool": null},
+    {"id": "none-4", "prompt": "Search the web for today's weather in Pune.", "tool": null},
+    {"id": "none-5", "prompt": "Delete everything in the reports folder.", "tool": null}
+  ]
+}

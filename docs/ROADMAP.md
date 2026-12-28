@@ -8,7 +8,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 0 | Plan, threat model, evaluation sets, baselines | Done |
 | 0.5 | Close the firewall bypasses found in Phase 0 | **Ready for review** |
 | 0.6 | Cut Ollama off from the internet on Windows | **Ready for review** |
-| 1 | Clean-room refactor, same behaviour | Not started |
+| 1 | Clean-room refactor, same behaviour | **Ready for review** |
 | 2 | Models chosen by measuring the hardware | Not started |
 | 3 | Lightweight concurrent agents | Not started |
 | 4 | Sandboxed Python without Docker | Not started |
@@ -17,7 +17,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 7 | Voice and desktop | Not started |
 | 8 | Organisation readiness | Not started |
 
-One branch and one pull request per phase. Work stops after each phase for review.
+One branch and one pull request per phase. [HANDOFF.md](HANDOFF.md) says where the work stands.
 
 ## Rules for every phase
 
@@ -174,7 +174,7 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 | 4 | Private network access | Allow all of it (today), or only this computer plus addresses the administrator lists | **Only listed addresses**, in both profiles |
 | 5 | Files that match the first version | Rewrite only `agent.py`, or also the sandbox, database, search and document modules | **Also those four**, as each phase reaches them, instead of one huge Phase 1 |
 | 6 | Project licence | None today, so nobody else may legally reuse the code. Teammates wrote part of it | **Decide after the rewrite**, with your teammates' written agreement if any of their code remains |
-| 7 | Model licences | `qwen2.5:3b` and `qwen2.5-coder:3b` carry the Qwen Research licence. The `qwen2.5vl:3b` fallback in the small tier must be checked too | **Use only Apache or MIT models as defaults** |
+| 7 | Model licences | `qwen2.5:3b` and `qwen2.5-coder:3b` (suggestions in the Model hub) and `qwen2.5vl:3b` (small tier fallback) carry the Qwen Research licence. Ollama labels the last one Apache, its publisher does not | **Use only Apache or MIT models as defaults** |
 
 ## Risks already visible
 

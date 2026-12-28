@@ -262,9 +262,9 @@ def _end_all() -> None:
 
 
 def _notes() -> Path:
-    from backend import egress
+    from backend import audit
 
-    folder = egress._log_path().parent / "isolation"
+    folder = audit.path().parent / "isolation"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

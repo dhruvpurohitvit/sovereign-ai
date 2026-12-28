@@ -1,19 +1,17 @@
 """The agent records and the loop that runs one agent, with a scripted model and small stand-ins for other modules."""
 
 import json
-import sys
+import re
 import threading
-import types
 from pathlib import Path
 
 import pytest
 
-from backend.agents import AGENTS, action_schema, run_agent
+from backend.agents import AGENTS, _fit, _tokens, action_schema, run_agent
 from backend.contracts import (
     AgentRecord,
     Capability,
     ContextSegment,
-    Decision,
     Profile,
     ToolContext,
     ToolResult,
@@ -76,33 +74,6 @@ class FakeRegistry:
         if set(arguments) != set(self._specs[name].parameters["required"]):
             return ToolResult(ok=False, error="path is missing")
         return ToolResult(ok=True, value=self._handler(name, arguments), tainted=False)
-
-
-@pytest.fixture(autouse=True)
-def neighbours(monkeypatch):
-    """backend.context and backend.policy have their own tests; here only their contract counts."""
-
-    def build_messages(system, segments, history, user):
-        assert all(segment.tainted for segment in segments)
-        data = "\n".join(f"[{segment.source}] {segment.text}" for segment in segments)
-        return [
-            {"role": "system", "content": system},
-            {"role": "user", "content": data},
-            *history,
-            {"role": "user", "content": user},
-        ]
-
-    def tool_allowed(spec, context, granted):
-        if context.profile is Profile.CONFIDENTIAL and Capability.NETWORK in spec.capabilities:
-            return Decision(False, "confidential")
-        if context.web_content_present and Capability.WRITE in spec.capabilities:
-            return Decision(False, "web content")
-        return Decision(spec.capabilities <= granted, "granted")
-
-    for name, function in (("context", build_messages), ("policy", tool_allowed)):
-        module = types.ModuleType(f"backend.{name}")
-        setattr(module, function.__name__, function)
-        monkeypatch.setitem(sys.modules, module.__name__, module)
 
 
 @pytest.fixture
@@ -311,9 +282,43 @@ def test_any_tool_value_becomes_text(run, value, text):
 
 
 def test_a_huge_result_is_cut_and_says_so(run):
-    record = AgentRecord("Small", "", ("read_file",), context_tokens=10)
-    result = run([READ, {"answer": "ok"}], record=record, registry=FakeRegistry(lambda *_: "x" * 50))
-    assert result.segments[0].text.endswith("x" * 20 + "\n[cut: 30 more characters]")
+    result = run([READ, {"answer": "ok"}], registry=FakeRegistry(lambda *_: "x" * 9000))
+    assert result.segments[0].text.endswith("x" * 8192 + "\n[cut: 808 more characters]")
+
+
+def test_huge_arguments_do_not_hide_the_result(run):
+    call = {"tool": "read_file", "arguments": {"path": "x" * 20_000}}
+    result = run([call, {"answer": "ok"}], registry=FakeRegistry(lambda *_: "the result"))
+    assert len(result.segments[0].text) < 700 and result.segments[0].text.endswith("the result")
+
+
+@pytest.mark.parametrize("text", ["word " * 3000, "7" * 9000, "\u0928\u092e" * 4000, "\n" * 9000])
+def test_given_text_is_shortened_to_fit(run, text):
+    given = [ContextSegment(text, "document:a"), ContextSegment("our own rule", "app", tainted=False)]
+    assert _tokens(text) >= 3000
+    fitted = _fit(given, [], 500)
+    assert sum(_tokens(segment.text) for segment in fitted) <= 500
+    assert fitted[0].text.endswith("context is full]") and fitted[1] == given[1]
+
+
+def test_the_newest_result_is_shortened_last():
+    given, old, new = (ContextSegment("word " * 100, source) for source in ("document:a", "tool:a", "tool:b"))
+    assert _fit([given], [old, new], 300) == [given, old, new]
+    shortened = [[segment.text.endswith("full]") for segment in _fit([given], [old, new], room)]
+                 for room in (250, 150, 90)]
+    assert shortened == [[False, True, False], [True, True, False], [True, True, True]]
+    assert _fit([given], [old, new], 10) is None
+
+
+def test_a_task_that_cannot_fit_is_refused_without_the_model(run):
+    result = run([], task="word " * 4000)
+    assert result.outcome == "failed" and "too long" in result.error
+    assert run.backend.requests == []
+
+
+def test_the_reply_has_room_in_the_context(run):
+    run([{"answer": "ok"}], record=AgentRecord("Small", "", context_tokens=2000))
+    assert run.backend.requests[0].max_tokens == 500
 
 
 def test_twenty_agents_share_four_slots():
@@ -327,7 +332,7 @@ def test_twenty_agents_share_four_slots():
         name = request.messages[-1]["content"]
         if "tool:read_file" not in request.messages[1]["content"]:
             return {"tool": "read_file", "arguments": {"path": name}}
-        return {"answer": request.messages[1]["content"].rsplit("\n", 1)[-1]}
+        return {"answer": re.findall(r"secret of agent\d+", str(request.messages))[-1]}
 
     backend = FakeBackend(slots=4, script=script)
     scheduler = Scheduler(backend)

@@ -17,13 +17,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import egress, model_config, ollama_guard, pairing
+from backend import egress, model_config, ollama_guard, pairing, setup_models
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -50,9 +50,9 @@ from backend.jobs import JobQueue, default_workers
 from backend.logger import log
 from backend.model_manager import model_manager
 from backend.network_sentry import check_airgap_status
+from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-WORKSPACE_DIR = os.path.join(PROJECT_ROOT, "workspace")
 os.makedirs(WORKSPACE_DIR, exist_ok=True)
 WEB_DIST = Path(PROJECT_ROOT) / "frontend-react" / "dist"
 OLLAMA_COMMAND = shutil.which("ollama") or os.path.join(
@@ -88,7 +88,7 @@ PROTECTED_PREFIXES = (
 # firewall (backend/egress.py), so only the owner may start them.
 OWNER_ONLY_PREFIXES = ("/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
 # Guests may not manage models or look at the machine.
-NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/system", "/sentry")
+NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/models/presets", "/system", "/sentry")
 if os.getenv("SOVEREIGN_EXPOSE_DOCS", "false").lower() == "true":
     PUBLIC_API_PATHS |= {"/docs", "/openapi.json", "/redoc"}
 
@@ -246,7 +246,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-HF-Token"],
 )
 
 
@@ -577,7 +577,8 @@ def delete_my_account(request: Request):
 def _delete_account_everywhere(username: str) -> None:
     removed = sharing.delete_account(username)
     for session_id in removed["session_ids"]:
-        shutil.rmtree(_session_workspace(session_id), ignore_errors=True)
+        if valid_session_id(session_id):  # an id stored by an older version could name another folder
+            shutil.rmtree(session_folder(session_id), ignore_errors=True)
     try:
         from backend.rag_engine import delete_owner_documents
 
@@ -662,17 +663,15 @@ def get_sessions(request: Request):
 @app.post("/sessions/new")
 def create_new_session(request: Request):
     session_id = db.create_session(user_id=request.state.user["username"])
-    os.makedirs(_session_workspace(session_id), exist_ok=True)
+    os.makedirs(session_folder(session_id), exist_ok=True)
     return {"success": True, "session_id": session_id}
-
-
-def _session_workspace(session_id: str) -> str:
-    return os.path.abspath(os.path.join(WORKSPACE_DIR, f"session_{session_id}"))
 
 
 def _resolve_session(session_id: Optional[str], username: str) -> str:
     if not session_id or session_id == "None":
         return db.create_session(user_id=username)
+    if not valid_session_id(session_id):
+        raise HTTPException(status_code=422, detail="Invalid session ID")
     if not db.session_exists(session_id):
         db.create_session_with_id(session_id, username)
     elif not db.session_belongs_to_user(session_id, username):
@@ -714,7 +713,7 @@ def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx
     session_id = _resolve_session(session_id, username)
     file_name = file_path = None
     if file and file.filename:
-        file_name, file_path = _save_upload(file, _session_workspace(session_id))
+        file_name, file_path = _save_upload(file, session_folder(session_id))
     params = {
         "model_id": model_id,
         "temperature": max(0.0, min(2.0, temperature)),
@@ -997,27 +996,40 @@ def model_roles():
 
 
 @app.get("/models/search")
-def search_models(q: str, hf_token: Optional[str] = None):
-    clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    return hf_manager.search_models(q, token=clean_token)
+def search_models(q: str, x_hf_token: str = Header("")):  # a header, because addresses end up in logs
+    return hf_manager.search_models(q, token=x_hf_token.strip() or None)
 
 
 @app.get("/models/files")
-def model_files(repo_id: str, hf_token: Optional[str] = None):
-    clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    return hf_manager.get_model_files(repo_id, token=clean_token)
+def model_files(repo_id: str, x_hf_token: str = Header("")):
+    return hf_manager.get_model_files(repo_id, token=x_hf_token.strip() or None)
 
 
 @app.post("/models/download")
 def download_model(repo_id: str = Form(...), filename: str = Form(...), hf_token: Optional[str] = Form(None)):
     clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    dl_id = hf_manager.start_download(repo_id, filename, token=clean_token)
+    try:
+        dl_id = hf_manager.start_download(repo_id, filename, token=clean_token)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return {"download_id": dl_id}
 
 
 @app.get("/models/download/progress/{dl_id}")
 def download_progress(dl_id: str):
     return hf_manager.get_download_status(dl_id)
+
+
+@app.post("/models/download/cancel/{dl_id}")
+def cancel_download(dl_id: str):
+    return {"cancelled": hf_manager.cancel_download(dl_id)}
+
+
+@app.get("/models/presets")
+def model_presets():
+    """What fits this computer. Speeds are only given where they were measured on it."""
+    options = model_config.model_options()
+    return {"presets": model_config.presets(options), "models": options}
 
 
 @app.get("/models/downloaded")
@@ -1038,6 +1050,9 @@ def pull_model(model_name: str = Form(...)):
         raise HTTPException(status_code=502, detail=str(error)) from error
     if result.returncode != 0:
         raise HTTPException(status_code=502, detail=result.stderr or "Ollama pull failed")
+    good, found = setup_models.check_pull(model_name)
+    if not good:
+        raise HTTPException(status_code=502, detail=found)
     return {"success": True, "model_id": model_name, "output": result.stdout}
 
 
@@ -1048,6 +1063,10 @@ def load_downloaded_model(filename: str = Form(...)):
     file_path = os.path.abspath(os.path.join(downloaded_dir, safe_filename))
     if os.path.commonpath([downloaded_dir, file_path]) != downloaded_dir or not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="Downloaded model file not found")
+    try:
+        hf_manager.check_before_loading(safe_filename)
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     model_tag = os.path.splitext(safe_filename)[0].lower().replace("_", "-").replace(".", "-")
     modelfile_path = os.path.join(downloaded_dir, f"Modelfile.{model_tag}")
@@ -1135,7 +1154,9 @@ def download_file(request: Request, session_id: str, file_name: str):
     if not db.session_belongs_to_user(session_id, request.state.user["username"]):
         raise HTTPException(status_code=404, detail="Artifact not found")
     safe_file_name = os.path.basename(file_name)
-    session_workspace = _session_workspace(session_id)
+    if not valid_session_id(session_id):
+        raise HTTPException(status_code=422, detail="Invalid session ID")
+    session_workspace = session_folder(session_id)
     requested_file = os.path.abspath(os.path.join(session_workspace, safe_file_name))
     if os.path.commonpath([session_workspace, requested_file]) != session_workspace:
         raise HTTPException(status_code=403, detail="Invalid file path")
