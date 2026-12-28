@@ -15,7 +15,7 @@ from backend.model_manager import model_manager
 from backend.tools.doc_generator import generate_csv, generate_powerpoint, generate_word_doc
 
 _KINDS = {  # kind: (extension, name shown to the user, JSON the model must return)
-    "word": (".docx", "Word document", '{"title": "Document title", "content": "Paragraphs separated by line breaks"}'),
+    "word": (".docx", "Word document", '{"title": "Document title", "content": "Detailed content"}'),
     "powerpoint": (".pptx", "PowerPoint", '{"title": "Presentation title", "bullet_points": ["Point", "Point"]}'),
     "csv": (".csv", "CSV", '{"headers": ["Column", "Column"], "rows": [["value", "value"]]}'),
 }
@@ -49,7 +49,7 @@ class Artifacts:
     def _extract_json(self, text: str, fallback: dict) -> dict:
         """The JSON in a model's answer, also inside a code fence or between sentences, else `fallback`."""
         # When _clean_code finds a block, only that block is searched: JSON outside it is lost.
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", self._clean_code(text))
+        text = self._clean_code(text)
         for candidate in (text, text[text.find("{"):text.rfind("}") + 1]):
             try:
                 return json.loads(candidate)

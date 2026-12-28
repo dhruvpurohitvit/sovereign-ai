@@ -32,8 +32,6 @@ _EXECUTION_REQUESTS = (
 
 # Some spellings count in any case, `(?i:...)`, and some only as written.
 _CODE_HINTS = tuple((language, re.compile(pattern, re.MULTILINE)) for language, pattern in (
-    ("java", r"(?i:public static void main|system\.out\.println)"),
-    ("java", r"\A(?=[\s\S]*\bclass\s+\w+)(?=[\s\S]*(?i:static void main))"),
     ("javascript", r"(?i:console\.log|require\(|process\.stdout)"),
     ("cpp", r"#include <iostream>|std::|(?i:using namespace std)"),
     ("c", r"#include <stdio\.h>|(?i:#include<stdio\.h>)"),
@@ -59,6 +57,12 @@ def _mentions(prompt: str, phrases: tuple[str, ...]) -> bool:
 
 def _first_hint(hints, text: str) -> str:
     return next((language for language, pattern in hints if pattern.search(text)), "")
+
+
+def _looks_like_java(code: str) -> bool:
+    text = code.lower()
+    return ("public static void main" in text or "system.out.println" in text
+            or ("static void main" in text and re.search(r"\bclass\s+\w+", code) is not None))
 
 
 class IntentRules:
@@ -92,6 +96,7 @@ class IntentRules:
     def detect_language(self, prompt: str, code: str = "", file_path: str | None = None) -> str:
         """An uploaded code file decides first, then the code, then the prompt; Python when nothing does."""
         return (self.get_file_language(file_path)
+                or ("java" if _looks_like_java(code or "") else "")
                 or _first_hint(_CODE_HINTS, code or "")
                 or _first_hint(_PROMPT_HINTS, prompt.lower())
                 or "python")

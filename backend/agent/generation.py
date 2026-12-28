@@ -49,7 +49,6 @@ REASONING = re.compile(r"<think>.*?</think>", re.DOTALL)
 OPEN_REASONING = re.compile(r"<think>.*", re.DOTALL)
 
 MAX_HISTORY_MESSAGE = 3000  # characters kept of one earlier message
-NO_HISTORY = "No previous conversation."
 
 
 class Generation:
@@ -78,15 +77,6 @@ class Generation:
         return OPEN_REASONING.sub("", REASONING.sub("", text or "")).strip()
 
     # ----------------------------------------------------------------- history
-
-    def _get_history_text(self, session_id: str) -> str:
-        try:
-            # known bug: these are the first rows of the chat, not the latest.
-            rows = db.get_session_history(session_id, limit=10)
-        except Exception as error:
-            log.warning(f"Could not read the chat history: {error}")
-            rows = []
-        return "\n".join(f"{row['role'].upper()}: {row['content']}" for row in rows) or NO_HISTORY
 
     def _history_messages(self, session_id: str, turns: int = 12, budget_chars: int = 8000) -> list:
         """The latest messages of the chat, oldest first, as many as fit in the budget."""

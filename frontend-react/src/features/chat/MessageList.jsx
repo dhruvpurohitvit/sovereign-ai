@@ -30,7 +30,7 @@ function PendingAnswer({ job }) {
   if (job?.status === "queued") {
     body = (
       <div className="loader">
-        {job.stage && job.stage !== "Waiting for the GPU" ? job.stage : "Waiting for the GPU"}
+        {job.stage || "Waiting for the GPU"}
         {job.position > 1 ? ` (${job.position - 1} ahead of you)` : ""}…
       </div>
     );
