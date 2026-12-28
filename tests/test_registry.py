@@ -77,6 +77,53 @@ def test_a_schema_must_be_valid_and_closed(tools, schema):
     assert tools.specs() == []
 
 
+def test_a_tool_must_declare_a_capability(tools):
+    with pytest.raises(ValueError, match="capability"):
+        add(tools, capabilities=())
+    assert tools.specs() == []
+
+
+def closed(**properties):
+    return {"type": "object", "properties": properties, "additionalProperties": False}
+
+
+def nested(levels):
+    """A schema with exactly this many levels: the object, its properties, then one per list."""
+    schema = {"type": "string"}
+    for _ in range(levels - 3):
+        schema = {"items": schema}
+    return closed(a=schema)
+
+
+@pytest.mark.parametrize("schema, message", [
+    (closed(a={"type": "string", "pattern": "(a+)+$"}), "regular expression"),
+    (closed(a={"type": "array", "items": {"anyOf": [{"pattern": "a"}]}}), "regular expression"),
+    ({**closed(), "patternProperties": {"(a+)+$": {}}}, "regular expression"),
+    ({**closed(a={"$ref": "#/default"}), "default": {"pattern": "(a+)+$"}}, "regular expression"),
+    (closed(a={"$ref": "https://example.org/schema.json"}), "ref"),
+    (closed(a={"$ref": "file:///C:/secret.json"}), "ref"),
+    (closed(a={"$ref": "other.json#/a"}), "ref"),
+    (closed(a={"$ref": "#/properties/b"}), "ref"),  # chained local references take exponential time
+    (closed(a={"$dynamicRef": "#node"}), "dynamicRef"),
+    (closed(a={"description": "x" * registry_module.MAX_SCHEMA_CHARS}), "longer"),
+    (nested(registry_module.MAX_SCHEMA_DEPTH + 1), "deeper"),
+    (nested(5000), "JSON|longer|deeper"),
+])
+def test_unsafe_schemas_are_refused(tools, schema, message):
+    with pytest.raises(SchemaInvalid, match=message):
+        add(tools, parameters=schema)
+    assert tools.specs() == []
+
+
+def test_safe_schemas_are_accepted(tools):
+    add(tools, name="deep", parameters=nested(registry_module.MAX_SCHEMA_DEPTH))
+    # An argument may be called "pattern".
+    add(tools, name="find", parameters=closed(pattern={"type": "string", "maxLength": 5}))
+    allow(tools, tool="find")
+    assert tools.call("find", {"pattern": "*.pdf"}, ASHA).ok
+    assert not tools.call("find", {"pattern": "*.pdf.exe"}, ASHA).ok
+
+
 def test_specs_can_be_limited_to_names(tools):
     for name in ("one", "two", "three"):
         add(tools, name=name)
