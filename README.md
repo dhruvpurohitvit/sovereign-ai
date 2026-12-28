@@ -350,7 +350,7 @@ backend/
   auth.py           accounts, sessions, login lockout, first-run setup
   model_config.py   model per role and GPU tier
   router.py         decides general / code / vision for a request
-  agent.py          LangGraph agent: RAG → route → generate → sandbox → self-correct → save
+  agent/            LangGraph agent, one file per job: RAG → route → generate → sandbox → self-correct → save
   rag_engine.py     ChromaDB document search, scoped to the owner
   tools/            Docker sandbox, Word/PowerPoint/CSV generation
   sharing.py        roles, invite codes, guest limits, privacy modes
