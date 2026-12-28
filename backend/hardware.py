@@ -8,6 +8,7 @@ runs `uname` on Linux. A value that cannot be read is None, never a guess.
 
 from __future__ import annotations
 
+import hashlib
 import mmap
 import os
 import re
@@ -237,20 +238,28 @@ def _cpu_threads() -> int | None:
         return None
 
 
+def file_sha256(path) -> str:
+    digest = hashlib.sha256()  # hashlib.file_digest would need Python 3.11
+    with open(path, "rb") as file:
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def models_dir() -> Path:
     """Where Ollama keeps its models."""
     configured = os.getenv("OLLAMA_MODELS", "").strip()
     if configured:
         return Path(configured)
-    service = Path("/usr/share/ollama/.ollama/models")  # where the Linux installer's service puts them
+    account = Path("/usr/share/ollama")  # the home of the Linux installer's service; we may not be allowed inside
     home = Path.home() / ".ollama" / "models"
-    return service if LINUX and not home.is_dir() and service.is_dir() else home
+    return account / ".ollama" / "models" if LINUX and not home.is_dir() and account.is_dir() else home
 
 
 def _existing_folder() -> Path:
     """The models folder, or before the first download the closest folder above it (the same drive)."""
     folder = models_dir().absolute()
-    return next(path for path in (folder, *folder.parents) if path.is_dir())
+    return next(path for path in (folder, *folder.parents) if os.path.isdir(path))  # False where we may not look
 
 
 def _disk_free() -> int | None:

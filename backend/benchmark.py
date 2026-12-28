@@ -274,10 +274,40 @@ def _placement(backend: OllamaBackend, tag: str, computer: hardware.Hardware, pa
     return place, share
 
 
-def measure(tag: str, *, url: str | None = None, partly_on_cpu: bool = False,
-            box_seconds: float = BOX_SECONDS) -> dict:
+def _observe(backend: OllamaBackend, tag: str, computer: hardware.Hardware, partly_on_cpu: bool,
+             box_seconds: float, out_of_time) -> dict:
+    """Load the model and time it. Everything here happens while the sampler watches the memory."""
+    if _run_once(backend, tag, 0, out_of_time) is None:  # loads the model; not counted
+        raise NotPublished(f"loading and warming up took longer than {box_seconds:.0f} seconds")
+    place, share = _placement(backend, tag, computer, partly_on_cpu)
+    runs: list[dict] = []
+    while len(runs) < REPEATS and (run := _run_once(backend, tag, len(runs) + 1, out_of_time)):
+        runs.append(run)
+    if len(runs) < FEWEST_REPEATS:
+        raise NotPublished(f"only {len(runs)} of {FEWEST_REPEATS} repeats fit into {box_seconds:.0f} seconds")
+    under_load = gpu_state()
+    speeds = [run["generation"] for run in runs]
+    if max(speeds) > LARGEST_JUMP * min(speeds):
+        raise NotPublished(f"the speed jumped between {min(speeds):.0f} and {max(speeds):.0f} tokens per second")
+    accuracy, accuracy_note = _tool_accuracy(backend, tag, out_of_time)
+    if _placement(backend, tag, computer, partly_on_cpu) != (place, share):
+        raise NotPublished("the model moved between the graphics card and the processor")
+    return {
+        "placement": place,
+        "share_on_gpu": share,
+        "prompt_tokens": runs[0]["prompt_tokens"],
+        "prompt_tokens_per_s": _spread([run["prompt"] for run in runs]),
+        "generation_tokens_per_s": _spread(speeds),
+        "first_token_s": _spread([run["first"] for run in runs]),
+        "tool_accuracy": accuracy,
+        "tool_accuracy_note": accuracy_note,
+        "gpu": {"under_load": under_load},
+    }
+
+
+def measure(tag: str, *, partly_on_cpu: bool = False, box_seconds: float = BOX_SECONDS) -> dict:
     """Measure one installed model. Raises NotPublished, or ConnectionError when Ollama is not reachable."""
-    url = url or model_config.OLLAMA_URL
+    url = model_config.OLLAMA_URL
     if not ollama_guard.is_this_computer(url):
         raise NotPublished("Ollama runs on another computer, so this computer's hardware says nothing about it")
     deadline = time.monotonic() + box_seconds
@@ -296,22 +326,7 @@ def measure(tag: str, *, url: str | None = None, partly_on_cpu: bool = False,
     before, used_before = _quiet_gpu("before the measurement")
     try:
         with _Sampler(url) as sampler:
-            if _run_once(backend, tag, 0, out_of_time) is None:  # loads the model; not counted
-                raise NotPublished(f"loading and warming up took longer than {box_seconds:.0f} seconds")
-            place, share = _placement(backend, tag, computer, partly_on_cpu)
-            runs: list[dict] = []
-            while len(runs) < REPEATS and (run := _run_once(backend, tag, len(runs) + 1, out_of_time)):
-                runs.append(run)
-            if len(runs) < FEWEST_REPEATS:
-                raise NotPublished(f"only {len(runs)} of {FEWEST_REPEATS} repeats fit into {box_seconds:.0f} seconds")
-            under_load = gpu_state()
-            speeds = [run["generation"] for run in runs]
-            if max(speeds) > LARGEST_JUMP * min(speeds):
-                raise NotPublished(f"the speed jumped between {min(speeds):.0f} and {max(speeds):.0f} tokens per "
-                                   "second")
-            accuracy, accuracy_note = _tool_accuracy(backend, tag, out_of_time)
-            if _placement(backend, tag, computer, partly_on_cpu) != (place, share):
-                raise NotPublished("the model moved between the graphics card and the processor")
+            seen = _observe(backend, tag, computer, partly_on_cpu, box_seconds, out_of_time)
     finally:
         try:
             _unload_all(backend)
@@ -326,17 +341,10 @@ def measure(tag: str, *, url: str | None = None, partly_on_cpu: bool = False,
         "ollama": version,
         "hardware": _hardware_key(computer),
         "measured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "placement": place,
-        "share_on_gpu": share,
         "context_tokens": CONTEXT_TOKENS,
-        "prompt_tokens": runs[0]["prompt_tokens"],
-        "prompt_tokens_per_s": _spread([run["prompt"] for run in runs]),
-        "generation_tokens_per_s": _spread([run["generation"] for run in runs]),
-        "first_token_s": _spread([run["first"] for run in runs]),
         "peak_memory": sampler.peak,
-        "tool_accuracy": accuracy,
-        "tool_accuracy_note": accuracy_note,
-        "gpu": {"before": before, "under_load": under_load, "after": after, "memory_used_before_bytes": used_before,
+        **seen,
+        "gpu": {"before": before, **seen["gpu"], "after": after, "memory_used_before_bytes": used_before,
                 # Without NVML nobody can say that the GPU was idle; the reader has to know.
                 "other_work_checked": not computer.gpu_vendor or before["utilisation_percent"] is not None},
     }
@@ -383,9 +391,9 @@ def save(result: dict) -> None:
     temporary.replace(path)
 
 
-def current(computer: hardware.Hardware | None = None, url: str | None = None) -> dict[str, dict]:
+def current(computer: hardware.Hardware | None = None) -> dict[str, dict]:
     """{tag: result} for installed models whose digest, computer and runtime are still the measured ones."""
-    url = url or model_config.OLLAMA_URL
+    url = model_config.OLLAMA_URL
     entries = _saved()
     if not entries or not ollama_guard.is_this_computer(url):
         return {}
