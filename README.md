@@ -372,10 +372,10 @@ tests/              unit and API tests that need no GPU or models
 ## Tests
 
 ```bash
-pytest tests          # 80 tests: job queue, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
+pytest tests          # job queue, agent behaviour, pairing, sharing, privacy, sign-in, uploads (no GPU needed)
 ```
 
-The `test_*.py` files in the repository root are older integration checks. Some need Ollama, Docker and the embedding model.
+The remaining `test_*.py` files in the repository root are older integration checks and go away as `tests/` replaces them. Some need Ollama, Docker and the embedding model.
 
 ---
 
