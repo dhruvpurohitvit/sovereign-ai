@@ -15,7 +15,7 @@ from concurrent.futures import CancelledError
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Iterable, Mapping
 
-from backend import audit
+from backend.context import build_messages
 from backend.contracts import (
     AgentRecord,
     Capability,
@@ -27,7 +27,9 @@ from backend.contracts import (
     ToolContext,
     ToolSpec,
 )
+from backend.policy import tool_allowed
 from backend.scheduler import Scheduler
+from backend.tools.registry import audit_refusal
 
 AGENTS: dict[str, AgentRecord] = {
     record.name: record
@@ -132,9 +134,6 @@ def run_agent(
     max_seconds counts the time the model and the tools really run, not the time spent waiting for a free slot.
     A tool that has started is not interrupted; its own limits apply.
     """
-    # Imported here because these modules are only needed once an agent runs.
-    from backend.context import build_messages
-
     given = list(segments)
     found: list[ContextSegment] = []
     spent = 0.0
@@ -161,27 +160,16 @@ def run_agent(
         try:
             specs, refused = usable_tools(record, registry, now)
         except Exception:  # such as sqlite3.Error; without permissions there is no run
-            _audit_refusal(context, "", "grants unreadable")
+            audit_refusal(context, "", "grants unreadable")
             return ended("failed", error="The permissions could not be read, so the agent was stopped.")
         schema = action_schema(specs)
         catalogue = [_catalogue(specs)] if specs else []
         problem = ""
         for _attempt in range(2):  # the second one is the single repair
-            system = f"{record.role_prompt}\n\n{RULES}"
             question = f"{task}\n\nYour last reply could not be used: {problem}" if problem else task
-            reply_tokens = min(_REPLY_TOKENS, record.context_tokens // 4)
-            # Everything but the texts that may be shortened: rules, tools, question, and the lines around each part.
-            frame = build_messages(system, catalogue + [replace(one, text="") for one in given + found], [], question)
-            room = record.context_tokens - reply_tokens - sum(_tokens(message["content"]) for message in frame)
-            fitted = _fit(given, found, room)
-            if fitted is None:
+            request = _request(record, question, schema, catalogue, given, found)
+            if request is None:
                 return ended("failed", error=f"The task is too long for the context of {record.name}.")
-            request = InferenceRequest(
-                messages=tuple(build_messages(system, catalogue + fitted, [], question)),
-                schema=schema,
-                max_tokens=reply_tokens,
-                context_tokens=record.context_tokens,
-            )
             try:
                 future = scheduler.submit(replace(record, max_seconds=record.max_seconds - spent), request)
                 result = future.result()
@@ -203,7 +191,7 @@ def run_agent(
                     # words do not go into the log or the next prompt, only the name of a tool that exists.
                     known = action["tool"] in refused
                     reason = refused[action["tool"]] if known else "There is no tool with that name."
-                    _audit_refusal(now, action["tool"] if known else "", reason if known else "unknown tool")
+                    audit_refusal(now, action["tool"] if known else "", reason if known else "unknown tool")
                     raise SchemaInvalid(f"that tool is not available. {reason}")
                 break
             except SchemaInvalid as error:
@@ -226,6 +214,21 @@ def run_agent(
     return ended("max_steps", error=f"{record.name} found no answer in {record.max_steps} steps.")
 
 
+def _request(record: AgentRecord, question: str, schema: dict, catalogue: list[ContextSegment],
+             given: list[ContextSegment], found: list[ContextSegment]) -> InferenceRequest | None:
+    """The next question to the model, with the texts shortened to fit. None when even that is too long."""
+    system = f"{record.role_prompt}\n\n{RULES}"
+    reply_tokens = min(_REPLY_TOKENS, record.context_tokens // 4)
+    # Everything but the texts that may be shortened: rules, tools, question, and the lines around each part.
+    frame = build_messages(system, catalogue + [replace(one, text="") for one in given + found], [], question)
+    room = record.context_tokens - reply_tokens - sum(_tokens(message["content"]) for message in frame)
+    fitted = _fit(given, found, room)
+    if fitted is None:
+        return None
+    return InferenceRequest(messages=tuple(build_messages(system, catalogue + fitted, [], question)), schema=schema,
+                            max_tokens=reply_tokens, context_tokens=record.context_tokens)
+
+
 def usable_tools(
     record: AgentRecord, registry: Any, context: ToolContext
 ) -> tuple[dict[str, ToolSpec], dict[str, str]]:
@@ -233,8 +236,6 @@ def usable_tools(
     The record's tools that policy allows now, and why each other tool is refused. Offering only the first kind
     wastes no step on a call that gets refused. Raises when the grants cannot be read.
     """
-    from backend.policy import tool_allowed
-
     usable, refused = {}, {}
     for spec in registry.specs():
         if spec.name not in record.tools:
@@ -293,13 +294,7 @@ def _may_be_web(segment: ContextSegment, context: ToolContext) -> bool:
     return segment.tainted and context.profile == Profile.PERSONAL and not segment.source.startswith(_NOT_WEB)
 
 
-def _audit_refusal(context: ToolContext, tool: str, reason: str) -> None:
-    """The same entry Registry.call() writes when it refuses."""
-    try:
-        audit.record("tool.call", actor=context.actor, outcome="refused", target=tool, reason=reason,
-                     details={"session": context.session_id})
-    except Exception:
-        pass  # nothing runs either way
+_TOKEN = re.compile(r"[A-Za-z]{1,4}|[^A-Za-z\s]|[^\S ]| {2,}")
 
 
 def _tokens(text: str) -> int:
@@ -307,7 +302,7 @@ def _tokens(text: str) -> int:
     An estimate on the high side, because the runtime's tokenizer is not at hand: up to four letters are one token,
     and so is every digit, sign, line break and letter outside ASCII.
     """
-    return sum(1 for _ in re.finditer(r"[A-Za-z]{1,4}|[^A-Za-z\s]|[^\S ]| {2,}", text))
+    return sum(1 for _ in _TOKEN.finditer(text))
 
 
 def _fit(given: list[ContextSegment], found: list[ContextSegment], room: int) -> list[ContextSegment] | None:
@@ -338,14 +333,12 @@ def _fit(given: list[ContextSegment], found: list[ContextSegment], room: int) ->
 def _shorten(text: str, room: int) -> str:
     """The longest beginning that fits into `room` tokens together with the note, or only the note."""
     room -= _tokens(_SHORTENED)
-    low, high = 0, len(text)
-    while low < high:
-        middle = (low + high + 1) // 2
-        if _tokens(text[:middle]) <= room:
-            low = middle
-        else:
-            high = middle - 1
-    return text[:low] + _SHORTENED
+    end = 0
+    for number, token in enumerate(_TOKEN.finditer(text), 1):
+        if number > room:
+            break
+        end = token.end()
+    return text[:end] + _SHORTENED
 
 
 def _catalogue(specs: Mapping[str, ToolSpec]) -> ContextSegment:
