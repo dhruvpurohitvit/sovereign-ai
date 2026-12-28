@@ -3,3 +3,6 @@
 gradlew text eol=lf
 *.apk binary
 *.jar binary
+
+# Evaluation documents must stay byte-identical (checksums in evals/corpus/SOURCES.md)
+evals/corpus/* -text

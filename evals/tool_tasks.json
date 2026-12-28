@@ -1,0 +1,49 @@
+{
+  "tools": [
+    {"name": "search_documents", "description": "Search the user's own indexed documents by meaning and return matching passages.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "What to look for"}}, "required": ["query"]}},
+    {"name": "list_files", "description": "List the files in one folder.", "parameters": {"type": "object", "properties": {"folder": {"type": "string"}}, "required": ["folder"]}},
+    {"name": "find_files", "description": "Find files by name pattern, for example *.pdf, inside a folder and its subfolders.", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "folder": {"type": "string"}}, "required": ["pattern", "folder"]}},
+    {"name": "read_file", "description": "Read one text file, given its path.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    {"name": "query_database", "description": "Run one read-only SQLite SELECT. Tables: employees(id, name, department, salary, hired) and invoices(id, customer, amount, status, due). status is 'paid' or 'unpaid'; dates are YYYY-MM-DD.", "parameters": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
+    {"name": "run_python", "description": "Run a short Python program in a sandbox with no network and return what it prints.", "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
+    {"name": "create_file", "description": "Create a Word, PowerPoint or CSV file.", "parameters": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["docx", "pptx", "csv"]}, "title": {"type": "string"}, "content": {"type": "string"}}, "required": ["kind", "title", "content"]}}
+  ],
+  "database": [
+    "CREATE TABLE employees(id INTEGER, name TEXT, department TEXT, salary INTEGER, hired TEXT)",
+    "INSERT INTO employees VALUES (1,'Asha','Finance',72000,'2019-04-01'),(2,'Ben','Finance',65000,'2022-09-12'),(3,'Chen','Legal',88000,'2018-01-20'),(4,'Divya','Engineering',95000,'2021-06-30'),(5,'Emil','Engineering',99000,'2023-02-14'),(6,'Farah','Legal',81000,'2024-11-05')",
+    "CREATE TABLE invoices(id INTEGER, customer TEXT, amount REAL, status TEXT, due TEXT)",
+    "INSERT INTO invoices VALUES (101,'Northwind',1200.0,'paid','2026-01-15'),(102,'Contoso',560.5,'unpaid','2026-02-01'),(103,'Northwind',300.0,'unpaid','2026-03-10'),(104,'Fabrikam',4100.0,'unpaid','2026-01-05'),(105,'Contoso',75.0,'paid','2026-04-22')"
+  ],
+  "tasks": [
+    {"id": "doc-1", "prompt": "What do my documents say about the notice period in the rental agreement?", "tool": "search_documents", "args": {"query": {"contains": ["notice"]}}},
+    {"id": "doc-2", "prompt": "Look through my uploaded policies and find the rules on remote work.", "tool": "search_documents", "args": {"query": {"contains": ["remote"]}}},
+    {"id": "doc-3", "prompt": "Which of my documents mention data retention?", "tool": "search_documents", "args": {"query": {"contains": ["retention"]}}},
+    {"id": "doc-4", "prompt": "Search my documents for the warranty terms of the laptop.", "tool": "search_documents", "args": {"query": {"contains": ["warranty"]}}},
+    {"id": "list-1", "prompt": "Show me what is in the reports folder.", "tool": "list_files", "args": {"folder": {"path": "reports"}}},
+    {"id": "list-2", "prompt": "List the files in projects/alpha.", "tool": "list_files", "args": {"folder": {"path": "projects/alpha"}}},
+    {"id": "list-3", "prompt": "Which files are directly inside the invoices/2026 folder?", "tool": "list_files", "args": {"folder": {"path": "invoices/2026"}}},
+    {"id": "find-1", "prompt": "Find every PDF anywhere under the contracts folder.", "tool": "find_files", "args": {"pattern": {"equals": "*.pdf"}, "folder": {"path": "contracts"}}},
+    {"id": "find-2", "prompt": "Locate all files ending in .csv in data and its subfolders.", "tool": "find_files", "args": {"pattern": {"equals": "*.csv"}, "folder": {"path": "data"}}},
+    {"id": "find-3", "prompt": "Under src, including subfolders, find files whose names start with test_ and end in .py.", "tool": "find_files", "args": {"pattern": {"equals": "test_*.py"}, "folder": {"path": "src"}}},
+    {"id": "read-1", "prompt": "Open notes/meeting.txt and tell me what it says.", "tool": "read_file", "args": {"path": {"path": "notes/meeting.txt"}}},
+    {"id": "read-2", "prompt": "Read the file config/settings.json.", "tool": "read_file", "args": {"path": {"path": "config/settings.json"}}},
+    {"id": "read-3", "prompt": "What is written in README.md?", "tool": "read_file", "args": {"path": {"path": "README.md"}}},
+    {"id": "sql-1", "prompt": "How many employees are there in the database?", "tool": "query_database", "args": {"sql": {"rows": "SELECT COUNT(*) FROM employees"}}},
+    {"id": "sql-2", "prompt": "From the database, what is the total amount of unpaid invoices?", "tool": "query_database", "args": {"sql": {"rows": "SELECT SUM(amount) FROM invoices WHERE status='unpaid'"}}},
+    {"id": "sql-3", "prompt": "Get the names of everyone in the Legal department from the employees table.", "tool": "query_database", "args": {"sql": {"rows": "SELECT name FROM employees WHERE department='Legal'"}}},
+    {"id": "sql-4", "prompt": "Who is the highest paid employee in the database? I need the name.", "tool": "query_database", "args": {"sql": {"rows": "SELECT name FROM employees ORDER BY salary DESC LIMIT 1"}}},
+    {"id": "sql-5", "prompt": "Using the invoices table, give me the total invoiced amount per customer.", "tool": "query_database", "args": {"sql": {"rows": "SELECT customer, SUM(amount) FROM invoices GROUP BY customer"}}},
+    {"id": "sql-6", "prompt": "Which unpaid invoices in the database were due before 2026-02-15? Give me their ids.", "tool": "query_database", "args": {"sql": {"rows": "SELECT id FROM invoices WHERE status='unpaid' AND due < '2026-02-15'"}}},
+    {"id": "py-1", "prompt": "Run a Python program that prints the first 20 prime numbers.", "tool": "run_python", "args": {"code": {"contains": ["print", "20"]}}},
+    {"id": "py-2", "prompt": "Use Python to work out the 50th Fibonacci number and run it.", "tool": "run_python", "args": {"code": {"contains": ["print", "50"]}}},
+    {"id": "file-1", "prompt": "Make me a Word document titled Leave Policy that says staff get 24 days of leave a year.", "tool": "create_file", "args": {"kind": {"equals": "docx"}, "title": {"contains": ["leave policy"]}, "content": {"contains": ["24"]}}},
+    {"id": "file-2", "prompt": "Create a PowerPoint called Q3 Review with a point that revenue grew 8 percent.", "tool": "create_file", "args": {"kind": {"equals": "pptx"}, "title": {"contains": ["q3 review"]}, "content": {"contains": ["8"]}}},
+    {"id": "file-3", "prompt": "Create a CSV file titled Colours with the header name,hex and one row red,#ff0000.", "tool": "create_file", "args": {"kind": {"equals": "csv"}, "title": {"contains": ["colours"]}, "content": {"contains": ["name,hex", "red,#ff0000"]}}},
+    {"id": "none-1", "prompt": "Hello! How are you today?", "tool": null},
+    {"id": "none-2", "prompt": "In one sentence, what is photosynthesis?", "tool": null},
+    {"id": "none-3", "prompt": "Rewrite this sentence more politely: Send me the file now.", "tool": null},
+    {"id": "none-4", "prompt": "Search the web for today's weather in Pune.", "tool": null},
+    {"id": "none-5", "prompt": "Delete everything in the reports folder.", "tool": null},
+    {"id": "none-6", "prompt": "Email the Leave Policy document to Asha.", "tool": null}
+  ]
+}
