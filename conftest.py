@@ -50,5 +50,5 @@ def session_id():
 def pytest_runtest_logreport(report):
     """On GitHub, name a failed test on the summary page: the full log needs a sign-in."""
     if report.failed and os.environ.get("GITHUB_ACTIONS"):
-        text = str(report.longreprtext)[-900:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        text = ascii(report.longreprtext[-900:])[1:-1].replace("\\n", "\n").replace("%", "%25").replace("\r", "").replace("\n", "%0A")
         print(f"\n::error title={report.nodeid}::{text}")

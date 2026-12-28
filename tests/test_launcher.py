@@ -95,6 +95,7 @@ def test_model_setup_falls_back_when_the_newest_model_is_missing(monkeypatch):
 
     monkeypatch.setattr(sovereign, "run", fake_run)
     monkeypatch.setattr(sovereign.ollama_guard, "ACTIVE", False)
+    monkeypatch.setattr("backend.setup_models.verify", lambda tag: True)  # never this computer's real models
     sovereign.ensure_models("ollama", skip=False, config={})
     # Chat and code share one model (downloaded once); vision falls back.
     assert pulled == ["qwen3:8b", "qwen3-vl:8b", "qwen2.5vl:7b"]
