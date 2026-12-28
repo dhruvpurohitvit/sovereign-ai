@@ -7,7 +7,10 @@ the GPU's memory *tier*, so the same install works on a 6 GB laptop GPU and a
 24 GB workstation. Every choice can be overridden with an environment variable.
 
     SOVEREIGN_TIER=max                  force a tier instead of auto-detecting
+    SOVEREIGN_PRESET=balanced           fast, balanced or smartest: chat and code share the preset's model
     SOVEREIGN_MODEL_GENERAL=qwen3:14b   override one role
+
+The most specific setting wins: a role, then the preset, then the tier.
 
 Speed rules behind the defaults:
 
@@ -30,7 +33,7 @@ import time
 import urllib.request
 from dataclasses import dataclass
 
-from backend import ollama_guard
+from backend import hardware, ollama_guard
 
 ROLES = ("general", "coder", "vision")
 OLLAMA_URL = (os.getenv("OLLAMA_HOST") or ollama_guard.URL).rstrip("/")
@@ -88,28 +91,62 @@ TIERS: tuple[Tier, ...] = (
         models={
             "general": ("qwen3:4b",),
             "coder": ("qwen3:4b",),
-            "vision": ("qwen3-vl:4b", "qwen2.5vl:3b"),
+            "vision": ("qwen3-vl:4b", "qwen3-vl:2b"),
         },
         note="Under 8 GB VRAM, or CPU only",
     ),
+)
+
+# ---------------------------------------------------------------- model facts
+
+DEFAULT_LICENCES = ("Apache-2.0", "MIT")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """
+    `licence` is what the original publisher's model card said on `checked`, not the text Ollama ships:
+    Ollama adds an Apache licence to qwen2.5vl:3b, which its publisher released for research only.
+    `download_bytes` is the sum of the layers in Ollama's registry manifest, read on the same day.
+    """
+
+    tag: str
+    download_bytes: int
+    licence: str
+    source: str
+    checked: str
+    brain: bool = False  # may be the one model that chat, code and agents share
+    mixture_of_experts: bool = False  # usable with its expert layers in system RAM
+    needs_ollama: str = ""  # the oldest version that the model's own files ask for
+
+
+def _qwen(tag: str, download_bytes: int, card: str, **details) -> Candidate:
+    return Candidate(tag, download_bytes, "Apache-2.0", f"https://huggingface.co/Qwen/{card}", "2026-12-29", **details)
+
+
+# Smallest first. The presets take size as the stand-in for ability until a benchmark says otherwise.
+CANDIDATES: tuple[Candidate, ...] = (
+    _qwen("qwen3:1.7b", 1_359_292_957, "Qwen3-1.7B", brain=True),
+    _qwen("qwen3-vl:2b", 1_889_519_136, "Qwen3-VL-2B-Instruct"),
+    # Since 2507 these two tags are the "Thinking" models, which is why the presets do not use them.
+    _qwen("qwen3:4b", 2_497_293_444, "Qwen3-4B-Thinking-2507"),
+    _qwen("qwen3.5:4b", 3_324_173_757, "Qwen3.5-4B", brain=True, needs_ollama="0.30.0"),
+    _qwen("qwen3-vl:4b", 3_336_618_981, "Qwen3-VL-4B-Instruct"),
+    _qwen("qwen3:8b", 5_225_387_677, "Qwen3-8B", brain=True),
+    _qwen("qwen2.5vl:7b", 5_969_245_289, "Qwen2.5-VL-7B-Instruct"),
+    _qwen("qwen3-vl:8b", 6_190_971_493, "Qwen3-VL-8B-Instruct"),
+    _qwen("qwen3:14b", 9_276_198_077, "Qwen3-14B", brain=True),
+    _qwen("qwen3:30b", 18_556_698_820, "Qwen3-30B-A3B-Thinking-2507", mixture_of_experts=True),
+    _qwen("qwen3.6:35b", 22_621_314_161, "Qwen3.6-35B-A3B", brain=True, mixture_of_experts=True, needs_ollama="0.30.0"),
 )
 
 TIERS_BY_NAME = {tier.name: tier for tier in TIERS}
 
 
 def detect_vram_gb() -> float | None:
-    """Total memory of the largest NVIDIA GPU, or None when there is none."""
-    try:
-        import pynvml
-
-        pynvml.nvmlInit()
-        sizes = [
-            pynvml.nvmlDeviceGetMemoryInfo(pynvml.nvmlDeviceGetHandleByIndex(i)).total
-            for i in range(pynvml.nvmlDeviceGetCount())
-        ]
-        return max(sizes) / 1024**3 if sizes else None
-    except Exception:
-        return None
+    """Own memory of the largest GPU in GiB, or None without one (or with only an integrated GPU)."""
+    total = hardware.detect().vram_total_bytes
+    return total / 1024**3 if total else None
 
 
 def select_tier(vram_gb: float | None = None, override: str | None = None) -> Tier:
@@ -165,7 +202,11 @@ def candidates_for(role: str) -> tuple[str, ...]:
     override = os.getenv(f"SOVEREIGN_MODEL_{role.upper()}")
     if override:
         return (override,)
-    return active_tier().models[role]
+    options = active_tier().models[role]
+    if role != "vision" and os.getenv("SOVEREIGN_PRESET", "").strip():
+        chosen = active_preset_model()
+        return (chosen, *(tag for tag in options if tag != chosen))
+    return options
 
 
 def model_for(role: str, installed: set[str] | None = None) -> str:
@@ -189,7 +230,168 @@ def summary() -> dict:
     return {"tier": tier.name, "tier_note": tier.note, "models": role_models()}
 
 
+# --------------------------------------------------------------------- presets
+
+PRESETS = ("fast", "balanced", "smartest")
+
+# Rules of thumb for "does it fit", in bytes on top of the download. They decide, but are never shown as measured.
+_CONTEXT = 2_000_000_000  # an 8K context and the runtime's own buffers
+_SCREEN = 500_000_000  # what Windows and a browser keep on the graphics card
+_SYSTEM = 3_500_000_000  # the operating system and Sovereign, when the model has to live in RAM
+_SYSTEM_WITH_EXPERTS = 8_000_000_000  # the same, with room to keep working beside a 30B model
+
+# Without a graphics card speed falls with size, so the presets stop at these downloads.
+_CPU_LIMITS = {"balanced": 4_000_000_000, "smartest": 6_000_000_000}
+
+# With a measurement from this computer: slower than this (tokens per second), or worse at tools, is not offered.
+_SLOWEST = {"balanced": 15.0, "smartest": 5.0}
+_LOWEST_TOOL_ACCURACY = 0.6
+
+
+@dataclass(frozen=True)
+class Option:
+    """One model on this computer. The speed is None unless it was measured here."""
+
+    tag: str
+    fits: bool
+    why: str
+    placement: str  # "gpu" | "ram" | "gpu+ram" | "none"
+    download_bytes: int
+    licence: str
+    licence_source: str
+    licence_checked: str
+    installed: bool
+    speed: str  # "measured here" | "not measured yet"
+    tokens_per_second: float | None = None
+    first_token_s: float | None = None
+    tool_accuracy: float | None = None
+    needs_ollama: str = ""
+
+
+@dataclass(frozen=True)
+class Preset:
+    name: str
+    model: str
+    fits: bool  # False only when nothing fits and this is merely the smallest model
+    why: str
+    needs_measuring: bool = False
+    until_measured: str = ""  # the model that is used while `needs_measuring` is true
+
+
+def _gb(size: int) -> str:
+    return f"{size / 1e9:.1f} GB"
+
+
+def _fit(candidate: Candidate, computer: hardware.Hardware, installed: bool) -> tuple[bool, str, str]:
+    size, ram = candidate.download_bytes, computer.ram_total_bytes
+    vram = computer.vram_total_bytes
+    free = computer.disk_free_bytes
+    if not installed and free is not None and size > free:
+        return False, "none", f"The download is {_gb(size)}, but only {_gb(free)} is free on the disk"
+    if vram:
+        need = size + _CONTEXT + _SCREEN
+        if need <= vram:
+            return True, "gpu", f"Needs about {_gb(need)} of the graphics card's {_gb(vram)}"
+        need_ram = size + _SYSTEM_WITH_EXPERTS
+        if candidate.mixture_of_experts and ram and need_ram <= ram:
+            return True, "gpu+ram", (f"Too big for the graphics card alone; its expert layers would use system RAM "
+                                     f"(about {_gb(need_ram)} of {_gb(ram)} in all)")
+        return False, "none", f"Needs about {_gb(need)}, the graphics card has {_gb(vram)}"
+    if ram is None:
+        return False, "none", "The size of this computer's memory could not be read"
+    need = size + _CONTEXT + _SYSTEM
+    if need > ram:
+        return False, "none", f"Needs about {_gb(need)} of RAM, this computer has {_gb(ram)}"
+    return True, "ram", f"Runs on the processor, in about {_gb(need)} of the {_gb(ram)} RAM"
+
+
+def model_options(
+    computer: hardware.Hardware | None = None, installed: set[str] | None = None, measured: dict | None = None,
+) -> list[Option]:
+    """Every candidate on this computer. `measured` is {tag: result} as backend.benchmark.current() returns it."""
+    computer = computer or hardware.detect()
+    installed = installed_models() if installed is None else installed
+    if measured is None:
+        from backend import benchmark  # it imports this module
+
+        measured = benchmark.current(computer)
+    options = []
+    for candidate in CANDIDATES:
+        have = _full_tag(candidate.tag) in installed
+        fits, placement, why = _fit(candidate, computer, have)
+        result = measured.get(candidate.tag)
+        if result:  # it ran here, and that beats the rule of thumb
+            fits = True
+            placement = {"gpu": "gpu", "cpu": "ram", "split": "gpu+ram"}[result["placement"]]
+            why = {"gpu": "Ran completely on the graphics card here", "ram": "Ran on the processor here",
+                   "gpu+ram": "Ran here partly on the graphics card and partly on the processor"}[placement]
+        options.append(Option(
+            candidate.tag, fits, why, placement, candidate.download_bytes, candidate.licence, candidate.source,
+            candidate.checked, have, "measured here" if result else "not measured yet",
+            result["generation_tokens_per_s"]["median"] if result else None,
+            result["first_token_s"]["median"] if result else None,
+            result["tool_accuracy"] if result else None, candidate.needs_ollama,
+        ))
+    return options
+
+
+def presets(options: list[Option] | None = None) -> dict[str, Preset]:
+    options = model_options() if options is None else options
+    brains = {candidate.tag for candidate in CANDIDATES if candidate.brain}
+    brain_options = [option for option in options if option.tag in brains]  # still smallest first
+    usable = [o for o in brain_options if o.fits
+              and (o.tool_accuracy is None or o.tool_accuracy >= _LOWEST_TOOL_ACCURACY)]
+    # A mixture of experts that spills into RAM is only a proposal until it was measured here.
+    proven = [o for o in usable if o.placement != "gpu+ram" or o.tokens_per_second is not None]
+    if not proven:
+        smallest = next((o for o in brain_options if o.fits), brain_options[0])
+        why = smallest.why if smallest.fits else f"Nothing fits well; this is the smallest model. {smallest.why}"
+        return {name: Preset(name, smallest.tag, smallest.fits, why) for name in PRESETS}
+
+    def largest(name: str) -> Option:
+        def good(option: Option) -> bool:
+            if option.tokens_per_second is not None:
+                return option.tokens_per_second >= _SLOWEST[name]
+            return option.placement != "ram" or option.download_bytes <= _CPU_LIMITS[name]
+
+        return next((o for o in reversed(proven) if good(o)), proven[0])
+
+    timed = [o for o in proven if o.tokens_per_second is not None]
+    # Speeds are compared only with each other: a missing one says nothing about the model.
+    fast = max(timed, key=lambda o: o.tokens_per_second) if len(timed) > 1 else proven[0]
+    result = {"fast": Preset("fast", fast.tag, True, fast.why)}
+    for name in ("balanced", "smartest"):
+        option = largest(name)
+        result[name] = Preset(name, option.tag, True, option.why)
+    proposal = next((o for o in reversed(usable) if o not in proven), None)
+    if proposal:
+        result["smartest"] = Preset("smartest", proposal.tag, True, f"Needs measuring. {proposal.why}",
+                                    needs_measuring=True, until_measured=result["smartest"].model)
+    return result
+
+
+_active_preset: tuple[str, str] | None = None
+
+
+def active_preset_model() -> str:
+    """The model behind SOVEREIGN_PRESET. Chosen once per start, so that a new measurement never swaps it mid-chat."""
+    global _active_preset
+    name = os.getenv("SOVEREIGN_PRESET", "").strip().lower()
+    if name not in PRESETS:
+        raise ValueError(f"SOVEREIGN_PRESET must be one of {list(PRESETS)}, got {name!r}")
+    if _active_preset is None or _active_preset[0] != name:
+        preset = presets()[name]
+        _active_preset = (name, preset.until_measured or preset.model)
+    return _active_preset[1]
+
+
 # ------------------------------------------------------------- runtime settings
+
+def parallel_slots() -> int:
+    """How many answers Ollama works on at once. The launcher starts it with 1 unless the operator says otherwise."""
+    value = os.getenv("OLLAMA_NUM_PARALLEL", "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else 1
+
 
 def keep_alive() -> str | int:
     """How long Ollama keeps a model in GPU memory after a reply. -1 = while Sovereign runs."""
