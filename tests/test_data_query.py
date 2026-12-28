@@ -1,6 +1,6 @@
 """Table files become private databases, and SQL written by a model can read them and do nothing else."""
 
-import importlib.util
+import importlib.machinery
 import io
 import json
 import os
@@ -14,8 +14,11 @@ import pytest
 
 import backend
 
-if importlib.util.find_spec("backend.audit") is None:  # written on another branch
+try:
+    import backend.audit  # noqa: F401
+except ImportError:  # written on another branch
     fake = types.ModuleType("backend.audit")
+    fake.__spec__ = importlib.machinery.ModuleSpec("backend.audit", None)  # test_registry.py asks for it
     fake.record = lambda event, **fields: {}
     sys.modules["backend.audit"] = backend.audit = fake
 
@@ -96,7 +99,8 @@ def test_types_are_inferred_without_losing_anything_and_formulas_stay_text(folde
 
 
 def test_column_names_are_cleaned_and_map_to_the_originals(folder):
-    header = ['Total (₹)', "total", "TOTAL", "", "order", "2024", 'x"; DROP TABLE sales; --', "नाम", "_tables", "a" * 90]
+    header = ["Total (₹)", "total", "TOTAL", "", "order", "2024", 'x"; DROP TABLE sales; --', "नाम", "_tables",
+              "a" * 90]
     line = ",".join('"' + title.replace('"', '""') + '"' for title in header)
     table = load(folder, line + "\n" + ",".join("1" * len(header)) + "\n")
     names = [column["name"] for column in table.columns]
