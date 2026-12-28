@@ -30,8 +30,10 @@ import time
 import urllib.request
 from dataclasses import dataclass
 
+from backend import ollama_guard
+
 ROLES = ("general", "coder", "vision")
-OLLAMA_URL = (os.getenv("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_URL = (os.getenv("OLLAMA_HOST") or ollama_guard.URL).rstrip("/")
 if "://" not in OLLAMA_URL:
     OLLAMA_URL = "http://" + OLLAMA_URL
 

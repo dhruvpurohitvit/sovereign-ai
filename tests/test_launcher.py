@@ -93,6 +93,7 @@ def test_model_setup_falls_back_when_the_newest_model_is_missing(monkeypatch):
         return 1 if cmd[-1] == "qwen3-vl:8b" else 0  # an older Ollama without the new vision model
 
     monkeypatch.setattr(sovereign, "run", fake_run)
+    monkeypatch.setattr(sovereign.ollama_guard, "ACTIVE", False)
     sovereign.ensure_models("ollama", skip=False, config={})
     # Chat and code share one model (downloaded once); vision falls back.
     assert pulled == ["qwen3:8b", "qwen3-vl:8b", "qwen2.5vl:7b"]
@@ -126,7 +127,8 @@ def test_ollama_runs_with_speed_settings_on_this_computer_only(monkeypatch):
     monkeypatch.delenv("OLLAMA_HOST", raising=False)
     monkeypatch.delenv("OLLAMA_KV_CACHE_TYPE", raising=False)
     env = sovereign.ollama_env()
-    assert env["OLLAMA_HOST"] == "127.0.0.1:11434"
+    assert env["OLLAMA_HOST"] == sovereign.ollama_guard.ADDRESS
+    assert env["OLLAMA_HOST"].startswith("127.0.0.1:")
     assert env["OLLAMA_FLASH_ATTENTION"] == "1" and env["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
     monkeypatch.setenv("OLLAMA_KV_CACHE_TYPE", "f16")
     assert sovereign.ollama_env()["OLLAMA_KV_CACHE_TYPE"] == "f16"  # the user's own choice wins

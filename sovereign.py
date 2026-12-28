@@ -45,6 +45,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from backend import ollama_guard  # standard library only: this runs before the packages are installed
+
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / ".sovereign"
 LOGS = ROOT / "logs"
@@ -59,7 +61,7 @@ TOKEN_FILE = STATE / "control-token"
 WEB = ROOT / "frontend-react"
 EMBEDDING_DIR = ROOT / "models" / "all-MiniLM-L6-v2"
 APP_NAME = "Sovereign AI"
-OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_URL = ollama_guard.URL
 
 
 # --------------------------------------------------------------------- output
@@ -362,49 +364,20 @@ OLLAMA_SPEED_ENV = {
 
 def ollama_env() -> dict:
     env = dict(OLLAMA_SPEED_ENV, OLLAMA_HOST="127.0.0.1:11434")  # this computer only
-    env.update(os.environ)  # anything the user set on purpose wins
+    env.update(ollama_guard.environment() if ollama_guard.ACTIVE else os.environ)  # the user's own choices win
     return env
 
 
-def save_ollama_settings_windows() -> bool:
-    """
-    On Windows the Ollama app starts its own server at sign-in, so settings must
-    live in the user's environment. Returns True when something changed.
-    """
-    if not IS_WIN:
-        return False
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            def current(name):
-                try:
-                    return str(winreg.QueryValueEx(key, name)[0])
-                except OSError:
-                    return None
-            missing = {k: v for k, v in OLLAMA_SPEED_ENV.items() if current(k) is None}
-    except OSError:
-        return False
-    for name, value in missing.items():
-        quiet(["setx", name, value])
-    return bool(missing)
-
-
-def restart_ollama(ollama: str) -> bool:
-    if IS_WIN:
-        quiet(["taskkill", "/IM", "ollama app.exe", "/F"])
-        quiet(["taskkill", "/IM", "ollama.exe", "/F"])
-    else:
-        quiet(["pkill", "-f", "ollama serve"])
-    for _ in range(10):
-        if not ollama_running():
-            break
-        time.sleep(0.5)
-    return start_ollama(ollama)
-
-
 def start_ollama(ollama: str) -> bool:
-    if ollama_running():
+    if ollama_guard.ACTIVE:  # Windows: our own copy, and only while the firewall really blocks it
+        ollama_guard.refresh(ollama)
+        problem = ollama_guard.problem()
+        if problem:
+            raise RuntimeError(f"Ollama was not started, because it is not cut off from the internet: {problem}.")
+        if ollama_guard.running():
+            return True
+        ollama = str(ollama_guard.PROGRAM)
+    elif ollama_running():
         return True
     LOGS.mkdir(exist_ok=True)
     log = open(LOGS / "ollama.log", "ab")
@@ -416,6 +389,16 @@ def start_ollama(ollama: str) -> bool:
     return False
 
 
+def isolate_ollama(ollama: str) -> None:
+    ollama_guard.refresh(ollama)
+    if not ollama_guard.unblocked_programs():
+        return
+    say("  Sovereign runs its own copy of Ollama, and Windows Firewall keeps that copy offline.")
+    say("  Windows will ask for administrator approval once. The Ollama you use elsewhere does not change.")
+    if ask_yes("Add the firewall rules now?", True):
+        ollama_guard.ask_administrator()
+
+
 def ensure_ollama() -> str:
     step(4, "Ollama (runs the AI models on your GPU)")
     ollama = find_ollama()
@@ -425,14 +408,24 @@ def ensure_ollama() -> str:
         ollama = find_ollama()
         if not ollama:
             fail("Install Ollama from https://ollama.com/download, then start Sovereign again.")
-    changed = save_ollama_settings_windows()
-    if changed and ollama_running():
-        say("  Applying speed settings (flash attention, compact memory, one model at a time)...")
-        restart_ollama(ollama)
-    if not start_ollama(ollama):
-        fail("Ollama is installed but did not start. Open the Ollama app once, then try again.")
-    say("  ✓ running")
+    try:
+        if ollama_guard.ACTIVE:
+            isolate_ollama(ollama)
+        if not start_ollama(ollama):
+            fail(f"Ollama is installed but did not start. See {LOGS / 'ollama.log'}")
+    except (RuntimeError, OSError) as error:
+        fail(f"{error}\n    Run this again to add the firewall rules:  python sovereign.py setup")
+    say("  ✓ running" + (", cut off from the internet by Windows Firewall" if ollama_guard.ACTIVE else ""))
     return ollama
+
+
+def pull_model(ollama: str, tag: str) -> int:
+    if not ollama_guard.ACTIVE:
+        return run([ollama, "pull", tag])
+    try:
+        return ollama_guard.pull(ollama, tag, timeout=6 * 3600).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
 
 
 def installed_models() -> set[str]:
@@ -478,7 +471,7 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
                 chosen[role] = tag
                 break
             say(f"  Downloading {tag} (several GB, once)...")
-            if run([ollama, "pull", tag]) == 0:
+            if pull_model(ollama, tag) == 0:
                 chosen[role] = tag
                 have.add(full(tag))
                 break
@@ -696,8 +689,14 @@ def supervise(port: int) -> None:
         env.update(SOVEREIGN_PUBLIC_URL=config["public_url"], AUTH_COOKIE_SECURE="true")
 
     ollama = find_ollama()
+    if ollama_guard.ACTIVE and ollama_guard.is_this_computer(env.get("OLLAMA_HOST")):
+        env["OLLAMA_HOST"] = ollama_guard.URL  # never an Ollama that can reach the internet
     if ollama:
-        start_ollama(ollama)
+        try:
+            start_ollama(ollama)
+        except (RuntimeError, OSError) as error:  # the app still opens; answers fail until this is fixed
+            with open(LOGS / "ollama.log", "a", encoding="utf-8") as log:
+                log.write(f"{error} Fix it with: python sovereign.py setup\n")
 
     stopping = threading.Event()
     state = {"server": None, "status": {}}

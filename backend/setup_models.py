@@ -1,10 +1,9 @@
 """Pull the models this machine's tier needs:  python -m backend.setup_models"""
 
 import shutil
-import subprocess
 import sys
 
-from backend import model_config
+from backend import model_config, ollama_guard
 
 
 def main() -> int:
@@ -16,7 +15,7 @@ def main() -> int:
         return 1
     for role, model in info["models"].items():
         print(f"\n[{role}] ollama pull {model}")
-        if subprocess.run([ollama, "pull", model], check=False).returncode != 0:
+        if ollama_guard.pull(ollama, model, timeout=6 * 3600).returncode != 0:
             print(f"Failed to pull {model}")
             return 1
     print("\nAll models ready.")

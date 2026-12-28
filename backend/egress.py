@@ -271,13 +271,19 @@ def require_guarded_loop() -> None:
         )
 
 
-def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-    """subprocess.run for the few programs Sovereign itself starts (docker, ollama). All others are refused."""
+@contextmanager
+def starting_child():
+    """Let the current thread start one of Sovereign's own programs (docker, ollama). All others are refused."""
     _local.starting_child = True
     try:
-        return subprocess.run(command, **kwargs)
+        yield
     finally:
         _local.starting_child = False
+
+
+def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+    with starting_child():
+        return subprocess.run(command, **kwargs)
 
 
 def enabled_by_config() -> bool:

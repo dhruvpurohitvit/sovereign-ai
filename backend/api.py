@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import egress, model_config, pairing
+from backend import egress, model_config, ollama_guard, pairing
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -1029,10 +1029,11 @@ def list_downloaded_models():
 def pull_model(model_name: str = Form(...)):
     try:
         with egress.allowed(f"Model pull by Ollama (host): {model_name}"):  # on the record
-            result = egress.run(
-                [OLLAMA_COMMAND, "pull", model_name], capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=900, check=False,
-            )
+            with egress.starting_child():
+                result = ollama_guard.pull(
+                    OLLAMA_COMMAND, model_name, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=900,
+                )
     except (FileNotFoundError, subprocess.TimeoutExpired) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     if result.returncode != 0:
@@ -1056,6 +1057,7 @@ def load_downloaded_model(filename: str = Form(...)):
         result = egress.run(
             [OLLAMA_COMMAND, "create", model_tag, "-f", os.path.basename(modelfile_path)],
             capture_output=True, text=True, cwd=downloaded_dir, timeout=180, check=False,
+            env=dict(os.environ, OLLAMA_HOST=model_config.OLLAMA_URL),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error

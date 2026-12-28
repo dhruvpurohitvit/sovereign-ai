@@ -231,7 +231,8 @@ A friend 20 km or 80 km away types a question on their phone. This is the whole 
 No OpenAI, Anthropic, Google or any other AI service is involved at any point. That is enforced, not just promised:
 
 - **Outbound firewall** (`backend/egress.py`). Python code in the server process cannot connect, send or look up a name outside this computer and your private network, and it can start only Docker and Ollama. Each refusal is saved in `storage/egress.jsonl` with the time, process, destination and reason. The one exception is the **Model hub**, which only you (the host) can use to download model weights: it opens for at most 60 seconds at a time, and that is logged too.
-- **What it does not cover yet:** compiled libraries that open their own connections, and Ollama and Docker themselves. The Ollama desktop app, for example, checks for updates. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists every known gap.
+- **Ollama is cut off by Windows Firewall** (`backend/ollama_guard.py`, Windows only for now). Sovereign runs its own copy of Ollama in `.sovereign/ollama`, on port 11500. Setup asks for administrator approval once, to add outbound block rules for that copy. Before every start the copy tries to reach the internet, and it is not started unless Windows refuses. Models are downloaded by a second, temporary Ollama that never sees a chat. The Ollama you use elsewhere does not change. To remove the rules, run `Remove-NetFirewallRule -Group 'Sovereign AI'` in an administrator PowerShell.
+- **What it does not cover yet:** compiled libraries inside the server that open their own connections, Docker itself, name lookups by Ollama (Windows makes those for it), and Ollama on Linux and macOS. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists every known gap.
 - **Telemetry switched off** for ChromaDB, Hugging Face and LangChain as well, in case the firewall is ever disabled.
 - **Ollama listens on this computer only** (`127.0.0.1`), so nobody on your Wi-Fi can use your GPU directly.
 - Everyone can tap **🔒 Private: answered on the host's laptop** in the chat to see the models in use, "Cloud AI services used: none", and the number of blocked outbound attempts (`GET /privacy`, after signing in).
@@ -249,7 +250,7 @@ What makes answers feel quick:
 | **Live answers** | Words appear on the phone as the GPU writes them (usually well under a second after sending), not after the whole answer is done. If the connection drops, it picks up again with the full text so far. |
 | **No hidden essay** | Qwen3 normally writes a long private reasoning pass before every answer. That is off by default. Tick **🧠 Think deeply** when you want it, for maths, logic or tricky code. |
 | **One model stays loaded** | Chat and code use the same model, so an 8 GB GPU never swaps models in the middle of a conversation. It is loaded when Sovereign starts and stays in GPU memory until you quit, when the memory is handed back. |
-| **Tuned Ollama** | Flash attention, a compressed (8-bit) context cache, one answer at a time. The launcher sets these for you, also on Windows where the Ollama app starts by itself. |
+| **Tuned Ollama** | Flash attention, a compressed (8-bit) context cache, one answer at a time. The launcher sets these for you. |
 | **Remembers the chat** | The model sees the latest turns of the conversation, so follow-up questions ("and how many people live there?") work. |
 
 **Rough speed on an RTX 4060 laptop (8 GB) with `qwen3:8b`:** roughly 40 tokens (about 30 words) per second once it starts, with the first words after a fraction of a second. That's a typical figure for this GPU, not one measured on yours. It's in the same range as cloud chat apps for everyday answers. Guests wait in a fair queue when several people ask at the same moment.
@@ -302,7 +303,7 @@ SOVEREIGN_KEEP_ALIVE=30m                  # unload the model after 30 idle minut
 | `SOVEREIGN_DB_PATH` | `storage/app_state.db` | SQLite database for users, sessions and jobs |
 | `SOVEREIGN_EXPOSE_DOCS` | `false` | Serve the OpenAPI docs at `/docs` |
 | `VLLM_BASE_URL` | (unset) | Use a vLLM server instead of Ollama |
-| `SOVEREIGN_OFFLINE_GUARD` | `1` | The outbound firewall. `0` turns it off (not recommended) |
+| `SOVEREIGN_OFFLINE_GUARD` | `1` | The outbound firewall and the Ollama isolation on Windows. `0` turns both off (not recommended) |
 | `SOVEREIGN_KEEP_ALIVE` | `-1` | How long the model stays in GPU memory after a reply (`-1` = while Sovereign runs) |
 | `SOVEREIGN_WARM_UP` | `1` | Load the chat model at start-up so the first answer is fast |
 

@@ -1,6 +1,6 @@
 # Threat model
 
-Status: Phase 0, 2026-12-28, commit `1ae9e04`; threats 1, 2, 6 and 7 updated in Phase 0.5, 2026-12-29. Each gap below says how it was found:
+Status: Phase 0, 2026-12-28, commit `1ae9e04`; threats 1, 2, 6 and 7 updated in Phases 0.5 and 0.6, 2026-12-29. Each gap below says how it was found:
 **tested** means a probe was run on Windows 11 with Python 3.11, **read** means it was found by reading the code.
 
 ## What is protected
@@ -61,15 +61,23 @@ an operating-system rule closes that (decision 3 in the roadmap).
 | Process | State today | Found |
 |---|---|---|
 | A program the server did not plan to start | Refused and logged (Phase 0: connected freely) | tested |
-| Ollama desktop app | **Held a connection to 185.199.110.133:443 (GitHub) while idle.** Its log shows an hourly update check | tested |
-| `ollama pull` from the Model hub | Downloads outside the guard. The start is now logged with the model name | tested |
+| Sovereign's Ollama on Windows | A private copy, blocked by Windows Firewall for IPv4, IPv6 and the local network. It is not started unless a test connection is refused | tested |
+| Name lookups by that Ollama | **Still work**, because Windows' own DNS service makes them. A name can carry a little data out | tested |
+| `llama-server.exe`, the program that runs the model | Same rule. No connection seen during a chat, but it has no simple way to attempt one, so the block itself is not proven | read |
+| Ollama on Linux and macOS | **Not isolated** | read |
+| Ollama desktop app, no longer used by Sovereign on Windows | **Held a connection to 185.199.110.133:443 (GitHub) while idle.** Its log shows an hourly update check | tested |
+| `ollama pull` | On Windows a temporary, unblocked Ollama that is stopped afterwards. Logged with the model name when started from the Model hub | tested |
 | `docker run` | No longer downloads a missing image (`--pull never`); containers have no network | tested |
 
-Only `egress.run` starts programs, and only the Docker sandbox and the host's Ollama commands use it. The programs it
-starts are **not** isolated yet, so rule 2 is only partly met.
+Only `egress.run` starts programs, and only the Docker sandbox and the host's Ollama commands use it. Docker,
+and Ollama outside Windows, are **not** isolated yet, so rule 2 is only partly met.
 
-**Plan:** make `egress.run` apply the operating-system isolation, check that it works
-with a probe connection, and refuse to start the child if the probe gets out. Run the model runtime without its desktop app.
+The rules are read back and tested at each start, not while Ollama runs: an administrator who removes one is noticed at
+the next start. The private copy lies in a folder the user can write to, so this does not stop malware that already runs
+as that user.
+
+**Plan:** a network namespace for Ollama on Linux, a DNS block, and the same start-up test for every later child process
+(MCP servers, the coding agent).
 
 ### 3. Exfiltration through search queries (Phase 5)
 

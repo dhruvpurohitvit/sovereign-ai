@@ -7,6 +7,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 |---|---|---|
 | 0 | Plan, threat model, evaluation sets, baselines | Done |
 | 0.5 | Close the firewall bypasses found in Phase 0 | **Ready for review** |
+| 0.6 | Cut Ollama off from the internet on Windows | **Ready for review** |
 | 1 | Clean-room refactor, same behaviour | Not started |
 | 2 | Models chosen by measuring the hardware | Not started |
 | 3 | Lightweight concurrent agents | Not started |
@@ -87,6 +88,12 @@ p95 7.3 s, tool calls 30 of 30. One pass is less certain than the baseline's thr
 than before (1.04 s). Docker Desktop was closing during this run, and one pass cannot settle the cause. The 6 blocked attempts in that file were Python running
 `cmd /c ver` to read the Windows version, which no longer happens.
 
+### After Phase 0.6
+
+One pass of each set on the isolated Ollama, 29 December 2026: search scores identical, expected facts 80%, unanswerable
+refused 10 of 10, faithfulness 86.5%, first token p50 0.72 s and p95 0.82 s, total p50 2.2 s and p95 7.1 s, tool calls
+30 of 30. The slower p95 after Phase 0.5 did not come back.
+
 ## Phases and acceptance criteria
 
 ### Phase 0.5: firewall fixes
@@ -97,6 +104,12 @@ than before (1.04 s). Docker Desktop was closing during this run, and one pass c
 - Added during the work: uvloop on Linux is refused, unapproved child processes do not start, and no connection to the Model
   hub is kept after its window closes.
 - **Not covered:** compiled libraries and approved programs (Docker, Ollama). They need decision 3 below.
+
+### Phase 0.6: isolate Ollama on Windows
+- Sovereign's Ollama is a private copy with one block rule per program, approved by the administrator once.
+- It does not start when a rule is missing or narrowed, Windows Firewall is off, or a test connection gets out (tested).
+- Chat and Model hub downloads work, and the user's own Ollama is unchanged.
+- **Not covered:** name lookups, Linux and macOS, Docker.
 
 ### Phase 1: clean-room refactor
 - `backend/agent/` has `state`, `intent`, `artifacts`, `generation`, `execution`, `persistence` and `graph` modules, and
@@ -157,7 +170,7 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 |---|---|---|---|
 | 1 | Firewall bypasses | Fix now as Phase 0.5, or wait for a later phase | Decided: fixed in Phase 0.5 |
 | 2 | Older folder `C:\AI\sovereign-ai` with 7 commits that were never pushed, plus uncommitted changes | Bring all of it, choose parts, or leave it | **Choose parts.** Bring the sandbox-timeout fix, document and memory work. Leave the web search out: it sends queries to Tavily or Brave from the server process, which breaks the Phase 5 rules |
-| 3 | Isolating child processes on Windows | Windows Firewall rule per program (administrator approval once), AppContainer, or WSL/Docker | **Firewall rule per program**, on a private copy of each executable, checked by a probe before every start. On Linux, a network namespace |
+| 3 | Isolating child processes on Windows (decided: done for Ollama in Phase 0.6) | Windows Firewall rule per program (administrator approval once), AppContainer, or WSL/Docker | **Firewall rule per program**, on a private copy of each executable, checked by a probe before every start. On Linux, a network namespace |
 | 4 | Private network access | Allow all of it (today), or only this computer plus addresses the administrator lists | **Only listed addresses**, in both profiles |
 | 5 | Files that match the first version | Rewrite only `agent.py`, or also the sandbox, database, search and document modules | **Also those four**, as each phase reaches them, instead of one huge Phase 1 |
 | 6 | Project licence | None today, so nobody else may legally reuse the code. Teammates wrote part of it | **Decide after the rewrite**, with your teammates' written agreement if any of their code remains |
