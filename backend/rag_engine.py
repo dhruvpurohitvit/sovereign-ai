@@ -81,9 +81,6 @@ class LocalRAGEngine:
             return PAGE_BREAK.join(pages).encode("utf-8", "ignore").decode("utf-8")
         raise ValueError(f"Unsupported document type: {extension}")
 
-    def _chunk_text(self, text: str) -> list[str]:
-        return [chunk.text for chunk in split_document(text)]
-
     def _embed(self, texts: list[str]) -> np.ndarray:
         return np.asarray(self.embedding_model.encode(texts, convert_to_numpy=True, show_progress_bar=False))
 

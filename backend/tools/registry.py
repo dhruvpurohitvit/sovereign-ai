@@ -239,10 +239,14 @@ def _details(context: ToolContext, spec: ToolSpec) -> dict:
     return {"session": context.session_id, "capabilities": sorted(item.value for item in spec.capabilities)}
 
 
-def _refuse(context: ToolContext, target: str, reason: str, message: str) -> ToolResult:
+def audit_refusal(context: ToolContext, target: str, reason: str) -> None:
     try:
         audit.record("tool.call", actor=context.actor, outcome="refused", target=target, reason=reason,
                      details={"session": context.session_id})
     except Exception:
         pass  # nothing runs either way
+
+
+def _refuse(context: ToolContext, target: str, reason: str, message: str) -> ToolResult:
+    audit_refusal(context, target, reason)
     return ToolResult(ok=False, error=message)
