@@ -16,7 +16,8 @@ import time
 
 import pytest
 
-from backend import egress
+from backend import audit, egress
+from backend.contracts import AuditUnavailable
 
 PUBLIC = "8.8.8.8"
 
@@ -25,7 +26,7 @@ PUBLIC = "8.8.8.8"
 def firewall(tmp_path, monkeypatch):
     monkeypatch.setenv("SOVEREIGN_DB_PATH", str(tmp_path / "test.db"))
     assert egress.install()
-    yield tmp_path / "egress.jsonl"
+    yield tmp_path / "audit.jsonl"
     egress.uninstall()
 
 
@@ -34,7 +35,7 @@ def entries(path):
 
 
 def assert_refused(path, target):
-    assert [e["target"] for e in entries(path) if e["action"] == "blocked"] == [target]
+    assert [e["target"] for e in entries(path) if e["event"] == "egress.blocked"] == [target]
 
 
 # ------------------------------------------------------- the server process
@@ -153,7 +154,7 @@ def test_unapproved_child_processes_do_not_start(firewall, start):
         assert start() == 127  # os.spawnv on Linux forks first, then reports "could not run"
     except egress.ProcessBlocked:
         pass
-    assert [e["action"] for e in entries(firewall)] == ["blocked"]
+    assert [e["event"] for e in entries(firewall)] == ["egress.blocked"]
 
 
 def test_reading_the_system_version_is_not_a_false_alarm(firewall):
@@ -199,12 +200,114 @@ def test_a_refusal_is_saved_with_its_details_and_survives_a_restart(firewall):
 
 
 def test_log_size_is_limited(firewall, monkeypatch):
-    monkeypatch.setattr(egress, "MAX_LOG_BYTES", 500)
+    monkeypatch.setattr(audit, "MAX_SEGMENT_BYTES", 500)
     for _ in range(20):
         with pytest.raises(OSError):
             socket.gethostbyname("example.com")
     assert firewall.stat().st_size < 1000
-    assert firewall.with_suffix(".jsonl.1").exists()
+    assert (firewall.parent / "audit.000001.jsonl").exists()
+    assert audit.verify() == audit.Verification(True, 20, None)  # nothing was dropped
+
+
+def test_without_an_audit_log_refusals_still_refuse_and_nothing_else_goes_ahead(firewall, monkeypatch, capsys):
+    before = egress.status()["blocked_attempts"]
+    with egress.allowed("test"):
+        monkeypatch.setattr(audit, "path", lambda: firewall / "audit.jsonl")  # a file where a folder is needed
+        with pytest.raises(AuditUnavailable):
+            socket.gethostbyname("example.com")  # allowed by the window, but not on the record
+    with pytest.raises(socket.gaierror):
+        socket.gethostbyname("example.com")
+    with pytest.raises(egress.ProcessBlocked):
+        os.system("exit 0")
+    with pytest.raises(AuditUnavailable), egress.allowed("test"):
+        pytest.fail("the window opened without a record")
+    assert egress._window_open() is None
+    assert egress.status()["blocked_attempts"] == before + 2
+    assert egress.status()["recent_blocked"][-2]["target"] == "example.com"
+    assert "could not write" in capsys.readouterr().err
+
+
+def test_a_refusal_in_the_middle_of_writing_the_log_neither_hangs_nor_breaks_it(firewall, monkeypatch):
+    write_head, refused = audit._write_head, []
+
+    def interrupted(*args):  # as a finalizer or signal handler would, at the worst moment
+        if not refused:
+            refused.append(True)
+            with pytest.raises(socket.gaierror):
+                socket.gethostbyname("inner.example.com")
+        write_head(*args)
+
+    monkeypatch.setattr(audit, "_write_head", interrupted)
+    with pytest.raises(socket.gaierror):
+        socket.gethostbyname("outer.example.com")
+    assert [e["target"] for e in entries(firewall)] == ["outer.example.com", "inner.example.com"]
+    assert audit.verify().ok
+
+
+OLD = [
+    {"at": "2026-12-01 10:00:00", "action": "blocked", "process": "python (1)", "thread": "A", "target": "a:1",
+     "reason": "r1"},
+    {"at": "2026-12-01 10:00:01", "action": "window opened", "process": "python (1)", "thread": "A",
+     "target": "internet", "reason": "r2"},
+    {"at": "2026-12-01 10:00:02", "action": "allowed", "process": "python (1)", "thread": "A", "target": "b:2",
+     "reason": "r3"},
+    {"at": "2026-12-01 10:00:03", "action": "blocked", "process": "python (1)", "thread": "A", "target": "c:3",
+     "reason": "r4"},
+]
+
+
+@pytest.fixture
+def old_log(tmp_path, monkeypatch):
+    monkeypatch.setenv("SOVEREIGN_DB_PATH", str(tmp_path / "test.db"))
+    lines = [json.dumps(entry) + "\n" for entry in OLD]
+    (tmp_path / "egress.jsonl.1").write_text("".join(lines[:2]), encoding="utf-8")
+    (tmp_path / "egress.jsonl").write_text(lines[2] + '{"at": "2026-\n' + lines[3], encoding="utf-8")
+    yield tmp_path
+    egress.uninstall()
+
+
+def assert_imported_once(folder):
+    found = audit.read()
+    assert [(e["event"], e["outcome"], e["target"], e["reason"]) for e in found] == [
+        ("egress.blocked", "refused", "a:1", "r1"), ("egress.window", "allowed", "internet", "r2"),
+        ("egress.allowed", "allowed", "b:2", "r3"), ("egress.blocked", "refused", "c:3", "r4")]
+    assert all(e["details"]["imported"] and e["details"]["at"] == old["at"] for e, old in zip(found, OLD))
+    assert audit.verify().ok
+    assert not (folder / "egress.jsonl").exists() and not (folder / "egress.jsonl.1").exists()
+    assert len(list(folder.glob("egress.jsonl*.imported-*"))) == 2  # the half line is still there
+
+
+def test_the_old_log_is_imported_once_and_in_order(old_log):
+    for _ in range(2):
+        assert egress.install()
+        egress.uninstall()
+    assert_imported_once(old_log)
+    status = egress.status()
+    assert status["blocked_attempts"] == 2
+    assert status["recent_blocked"] == [OLD[0], OLD[3]]
+
+
+def test_an_interrupted_import_goes_on_without_doubles(old_log, monkeypatch):
+    many = audit.record_many
+
+    def dies_halfway(items):
+        many(items[:1])
+        raise AuditUnavailable("power cut")
+
+    monkeypatch.setattr(audit, "record_many", dies_halfway)
+    assert egress.install()  # the firewall starts anyway
+    egress.uninstall()
+    monkeypatch.setattr(audit, "record_many", many)
+    egress.install()
+    assert_imported_once(old_log)
+
+
+def test_two_servers_starting_together_import_once(old_log):
+    code = "from backend import egress; assert egress.install()"
+    with egress.starting_child():
+        servers = [subprocess.Popen([sys.executable, "-c", code]) for _ in range(3)]
+    assert [server.wait(60) for server in servers] == [0, 0, 0]
+    assert_imported_once(old_log)
 
 
 def test_the_download_window_closes_by_itself_and_is_recorded(firewall):
@@ -214,8 +317,8 @@ def test_the_download_window_closes_by_itself_and_is_recorded(firewall):
         assert egress._window_open() is None
         with pytest.raises(OSError):
             socket.create_connection((PUBLIC, 443), timeout=2)
-    assert [(e["action"], e["reason"]) for e in entries(firewall)][0] == ("window opened", "test download")
-    assert entries(firewall)[-1]["action"] == "blocked"
+    assert [(e["event"], e["reason"]) for e in entries(firewall)][0] == ("egress.window", "test download")
+    assert entries(firewall)[-1]["event"] == "egress.blocked"
 
 
 def test_the_window_does_not_reach_other_threads(firewall):
