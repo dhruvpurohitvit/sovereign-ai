@@ -12,7 +12,7 @@ class Persistence:
         # known bug: this goes by the wording of the prompt, not by what happened. A guest whose code was not run
         # gets the sandbox's name here, and a sandbox run with another prompt does not.
         if self.is_execution_request(state["prompt"]):
-            return f"docker-sandbox-{state.get('detected_language') or 'unknown'}"
+            return f"docker-sandbox-{state.get('detected_language', 'unknown')}"
         return "vision-model" if self.is_image_file(state.get("file_path")) else "local-agent"
 
     def db_persist_node(self, state: AgentState):

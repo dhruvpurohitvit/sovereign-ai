@@ -44,8 +44,9 @@ Generate complete executable code when appropriate.
 
 CODE_BLOCK = re.compile(
     r"```(?:python|py|javascript|java|js|cpp|c\+\+|c)?[ \t\r]*\n(.*?)```", re.DOTALL | re.IGNORECASE)
-# A closed block of reasoning, or one that is still open at the end of the text.
-REASONING = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
+# Closed blocks go first, then one that is still open. In one pass, removing a block could leave a new tag behind.
+REASONING = re.compile(r"<think>.*?</think>", re.DOTALL)
+OPEN_REASONING = re.compile(r"<think>.*", re.DOTALL)
 
 MAX_HISTORY_MESSAGE = 3000  # characters kept of one earlier message
 NO_HISTORY = "No previous conversation."
@@ -74,7 +75,7 @@ class Generation:
     def strip_thinking(text: str) -> str:
         """Remove the model's <think> notes, also when they are still being written."""
         # known bug: nested, unopened or differently spelled tags are not recognised.
-        return REASONING.sub("", text or "").strip()
+        return OPEN_REASONING.sub("", REASONING.sub("", text or "")).strip()
 
     # ----------------------------------------------------------------- history
 
@@ -122,8 +123,8 @@ class Generation:
             if isinstance(chunk.content, str):
                 text += chunk.content
             visible = self.strip_thinking(text)
-            reasoning = chunk.additional_kwargs.get("reasoning_content") or ("<think>" in text and not visible)
-            if reasoning and not shown and not announced:
+            reasoning = chunk.additional_kwargs.get("reasoning_content") or ("<think>" in text and "</think>" not in text)
+            if reasoning and not announced:
                 announced = True
                 on_token("thinking", "")
             # known bug: a <think> tag split over two pieces has shown its first half by now; the visible text
@@ -147,12 +148,12 @@ class Generation:
         if not self.is_code_file(file_path):
             return prompt
         try:
-            with open(file_path, encoding="utf-8", errors="replace") as file:
+            with open(file_path, encoding="utf-8") as file:
                 code = file.read()
-        except OSError as error:
+        except (OSError, UnicodeDecodeError) as error:
             # known bug: the model gets the error, with the server's path in it, as if it were the code.
             code = f"Could not read uploaded file: {error}"
-        return f"{prompt}\n\nUPLOADED CODE:\n{code}"
+        return f"{prompt}\n\nUPLOADED CODE:\n{code}" if code else prompt
 
     # ------------------------------------------------------------------- nodes
 
@@ -194,7 +195,7 @@ class Generation:
             except Exception as error:
                 # known bug: the error becomes the answer (and may be run as code) instead of failing the run.
                 log.error(f"Image request failed: {error}")
-                answer = f"Unable to process uploaded image: {error}"
+                return {"generated_code": f"Unable to process uploaded image: {error}", "detected_language": ""}
         else:
             messages.append(HumanMessage(content=self._user_text(prompt, file_path)))
             answer = self._generate(llm, messages, config.get("on_token"))

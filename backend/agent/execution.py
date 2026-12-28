@@ -61,7 +61,7 @@ class Execution:
             language=language,
             language_upper=language.upper(),
             code=state["generated_code"],
-            error=state["tool_result"].get("stderr") or UNKNOWN_ERROR,
+            error=state["tool_result"].get("stderr", UNKNOWN_ERROR),
         ))
         # known bug: <think> notes are not removed here, so a model that writes them has them run as code.
         return {"generated_code": self._clean_code(reply.content), "error_count": state.get("error_count", 0) + 1}
@@ -85,5 +85,5 @@ class Execution:
         return {"final_output": output}
 
     def failure_node(self, state: AgentState):
-        error = state["tool_result"].get("stderr") or UNKNOWN_ERROR
+        error = state["tool_result"].get("stderr", UNKNOWN_ERROR)
         return {"final_output": f"Execution failed after {MAX_CORRECTIONS} correction attempts.\n\n{error}"}

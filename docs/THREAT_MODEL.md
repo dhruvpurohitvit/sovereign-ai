@@ -88,7 +88,7 @@ contain personal data or text matching private documents. This filter will miss 
 
 ### 4. Prompt injection
 
-Retrieved document text is placed inside the **system** message (`agent.py`, `llm_node`), the most trusted position,
+Retrieved document text is placed inside the **system** message (`backend/agent/generation.py`, `_system_text`), the most trusted position,
 with no marking that it is data (read). An instruction hidden in a PDF therefore speaks with the app's own voice.
 Today the damage is limited, because the model has no tools and code runs only when the user's own words ask for it.
 Phase 3 adds tools, so this must be fixed before that.
