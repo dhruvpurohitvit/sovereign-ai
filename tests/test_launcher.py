@@ -93,9 +93,26 @@ def test_model_setup_falls_back_when_the_newest_model_is_missing(monkeypatch):
         return 1 if cmd[-1] == "qwen3-vl:8b" else 0  # an older Ollama without the new vision model
 
     monkeypatch.setattr(sovereign, "run", fake_run)
-    sovereign.ensure_models("ollama", skip=False)
+    sovereign.ensure_models("ollama", skip=False, config={})
     # Chat and code share one model (downloaded once); vision falls back.
     assert pulled == ["qwen3:8b", "qwen3-vl:8b", "qwen2.5vl:7b"]
+
+
+def test_saying_no_to_the_models_is_remembered(monkeypatch):
+    from backend import model_config
+
+    monkeypatch.setattr(model_config, "_active", model_config.TIERS_BY_NAME["medium"])
+    monkeypatch.setattr(sovereign, "installed_models", lambda: set())
+    asked, pulled, config = [], [], {}
+    monkeypatch.setattr(sovereign, "ask_yes", lambda question, default: asked.append(question) or False)
+    monkeypatch.setattr(sovereign, "run", lambda cmd, **kwargs: pulled.append(cmd) or 0)
+
+    sovereign.ensure_models("ollama", skip=False, config=config)
+    sovereign.ensure_models("ollama", skip=False, config=config)  # a later start does not ask again
+    assert (len(asked), pulled, config) == (1, [], {"download_models": False})
+
+    sovereign.ensure_models("ollama", skip=False, config=config, ask=True)  # "setup" asks again
+    assert len(asked) == 2
 
 
 def test_onedrive_folders_are_detected(monkeypatch):
