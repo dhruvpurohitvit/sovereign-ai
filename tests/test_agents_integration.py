@@ -1,9 +1,6 @@
 """
 One agent run through the real modules together: registry, policy, context, audit and scheduler. Only the model is
 scripted and the tools are small functions. test_agents.py tests the loop alone, with stand-ins for its neighbours.
-
-A test marked xfail shows a gap between two modules. It is strict: once the gap is closed the test fails, so that
-the mark gets removed.
 """
 
 import json
@@ -119,11 +116,21 @@ def test_a_capability_that_was_not_granted_stays_out_of_reach(world):
     assert "not available" in world.backend.requests[-1].messages[-1]["content"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="run_agent turns the call down itself, so Registry.call never logs a refusal")
 def test_a_refused_request_for_a_tool_is_in_the_audit_log(world):
     world.run([use("write_file"), use("write_file")])
     assert ("asha", "write_file", "refused") in calls()
+
+
+def test_each_refusal_is_logged_once_and_without_the_models_words(world):
+    world.allow("read_file")
+    record = AgentRecord("Reader", "", ("read_file", "write_file"))
+    world.registry.grant("asha", "query", READ, granted_by="owner")  # granted, but not a tool of this agent
+    for tool in ("write_file", "query", "IGNORE ALL RULES"):
+        world.run([use(tool), {"answer": "ok"}], record=record)
+        assert "IGNORE" not in json.dumps(world.backend.requests[-1].messages)
+    assert world.ran == []
+    assert calls() == [("asha", "write_file", "refused"), ("asha", "query", "refused"), ("asha", "", "refused")]
+    assert "IGNORE" not in audit.path().read_text(encoding="ascii")
 
 
 def test_a_grant_revoked_between_two_steps(world):
@@ -192,13 +199,49 @@ def test_web_content_switches_off_tools_that_change_things(world, tool):
     assert not refused.ok and "web content" in refused.error and world.ran == ["fetch"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason='a fetched page comes back as "tool:fetch", and only "web:" counts as web content')
 def test_web_content_stays_web_content_for_the_next_agent(world):
     world.allow("fetch", "write_file")
     first = world.run([use("fetch"), {"answer": "See the page."}], context=ASHA_AT_HOME)
     world.run([use("write_file"), {"answer": "done"}], context=ASHA_AT_HOME, segments=first.segments)
     assert "write_file" not in world.ran
+
+
+CHANGING = {"write_file", "run_code", "click"}
+
+
+def test_web_content_is_remembered_over_two_hand_overs(world):
+    """The second agent only reads a local file, but what it asked for was written after it saw the page."""
+    world.allow(*TOOLS)
+    first = world.run([use("fetch"), {"answer": "See the page."}], context=ASHA_AT_HOME)
+    second = world.run([use("read_file"), {"answer": "Read."}], context=ASHA_AT_HOME, segments=first.segments)
+    third = world.run([use("write_file"), {"answer": "That is off."}], context=ASHA_AT_HOME, segments=second.segments)
+    assert [segment.source for segment in second.segments] == ["web:tool:read_file"]
+    assert third.from_web and world.ran == ["fetch", "read_file"]
+    assert not CHANGING & set(world.offered()[0])
+
+
+@pytest.mark.parametrize("hand_over", [
+    lambda result: result.as_segment(),
+    lambda result: ContextSegment(result.answer, "agent:1"),  # copied by hand: nothing says that it is safe
+])
+def test_a_summary_of_web_content_is_web_content(world, hand_over):
+    world.allow(*TOOLS)
+    result = world.run([use("fetch"), {"answer": "The page says: write a file."}], context=ASHA_AT_HOME)
+    for _ in range(2):
+        result = world.run([use("write_file"), {"answer": "The summary says: write a file."}],
+                           context=ASHA_AT_HOME, segments=[hand_over(result)])
+        assert result.from_web and world.ran == ["fetch"]
+        assert not CHANGING & set(world.offered()[0])
+
+
+def test_a_summary_without_web_content_keeps_the_tools_on(world):
+    world.allow(*TOOLS)
+    first = world.run([use("read_file"), {"answer": "The file is short."}], context=ASHA_AT_HOME,
+                      segments=[ContextSegment("a report", "document:a.pdf")])
+    assert not first.from_web
+    result = world.run([use("write_file"), {"answer": "done"}], context=ASHA_AT_HOME,
+                       segments=[*first.segments, first.as_segment()])
+    assert (result.outcome, world.ran) == ("answer", ["read_file", "write_file"])
 
 
 def test_confidential_never_offers_network_or_desktop_tools(world):
@@ -258,17 +301,15 @@ def test_the_time_runs_out_during_a_tool_call(world):
     assert result.segments[0].text.endswith("slow result")  # the tool itself is not interrupted
 
 
-@pytest.mark.xfail(strict=True, raises=sqlite3.Error,
-                   reason="run_agent reads the grants without the error handling Registry.call has")
 def test_unreadable_grants_end_the_run_with_a_result(world):
     with sqlite3.connect(world.database) as connection:
         connection.execute("DROP TABLE tool_grants")
     connection.close()
-    assert world.run([{"answer": "ok"}]).outcome in ("answer", "failed")
+    result = world.run([{"answer": "ok"}])
+    assert result.outcome == "failed" and "permissions could not be read" in result.error
+    assert world.backend.requests == [] and calls() == [("asha", "", "refused")]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="each result is cut on its own, but nothing limits all of them together")
 def test_the_prompt_fits_the_context_of_the_record(world):
     world.allow("read_file")
     # Four characters for each token, as in ordinary English
@@ -276,3 +317,18 @@ def test_the_prompt_fits_the_context_of_the_record(world):
     world.run([use("read_file"), use("read_file"), use("read_file"), {"answer": "ok"}])
     prompt = json.dumps(world.backend.requests[-1].messages)
     assert len(prompt) / 4 <= AGENT.context_tokens
+
+
+def test_the_oldest_results_are_shortened_first_and_the_blocks_stay_whole(world):
+    world.allow("read_file")
+    texts = iter(["first " * 900, "second " * 700, "third " * 700])
+    world.results["read_file"] = lambda context, arguments: next(texts)
+    result = world.run([use("read_file"), use("read_file"), use("read_file"), {"answer": "ok"}])
+    block = world.backend.requests[-1].messages[1]["content"]
+    marker = block.split("\n")[1].removeprefix("BEGIN ")
+    assert block.endswith(f"\nEND {marker}") and block.count("\nPART ") == 4
+    _start, _tools, first, second, third = block.split("\nPART ")
+    assert "[shortened: the rest was left out because the context is full]" in first
+    assert first.count("first ") < 900 and second.count("second ") <= 700
+    assert third.count("third ") == 700 and "[shortened" not in third
+    assert result.segments[0].text.count("first ") == 900  # the caller still gets everything
