@@ -1,435 +1,241 @@
-import os
+"""
+Document search on this computer: ChromaDB for meaning, SQLite FTS5 for words, both limited to one owner.
+
+Everything is read from local disk. Each function takes the owner and does nothing without one.
+"""
+
+from __future__ import annotations
+
 import hashlib
+import os
+import threading
+from dataclasses import dataclass
 
 import chromadb
+import numpy as np
+from chromadb.config import Settings
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 
+from backend.retrieval.chunking import PAGE_BREAK, split_document
+from backend.retrieval.lexical import LexicalIndex
+
+INDEX_FOLDER = "chroma_db"
+COLLECTION = "workbench_documents"  # the name existing indexes already use
+CANDIDATES = 50  # taken from each search before both scores are added
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    text: str
+    source: str  # the file name
+    page: int | None  # where the passage starts; None for text files and for passages of an older index
+    section: str
+    score: float  # similarity of meaning (-1 to 1) plus word score (0 to 1); only good for ordering
+
+
+def _is_owner(owner) -> bool:
+    # Chroma also accepts filters such as {"$ne": "x"}, so anything but plain text is refused.
+    return isinstance(owner, str) and bool(owner)
+
+
+def _one_document(owner: str, path: str) -> dict:
+    return {"$and": [{"owner": owner}, {"file_path": path}]}
+
+
+def _search_text(file_name: str, text: str) -> str:
+    """What both searches see. People name the document in their question, so its name belongs to each passage."""
+    return f"{os.path.splitext(file_name)[0]}\n{text}"
+
+
+def _open_store(folder: str):
+    # Chroma reports usage to its makers unless told not to.
+    client = chromadb.PersistentClient(path=folder, settings=Settings(anonymized_telemetry=False))
+    return client, client.get_or_create_collection(COLLECTION)
+
 
 class LocalRAGEngine:
-    """
-    Fully local, air-gapped RAG engine.
+    def __init__(self, persist_directory: str = INDEX_FOLDER, embedding_model: str = "models/all-MiniLM-L6-v2"):
+        model_path = os.path.abspath(embedding_model)
+        if not os.path.isdir(model_path):
+            raise FileNotFoundError(f"The embedding model is missing. Copy it to {model_path}")
+        self.persist_directory = os.path.abspath(persist_directory)
+        os.makedirs(self.persist_directory, exist_ok=True)
+        self.client, self.collection = _open_store(self.persist_directory)
+        self.embedding_model = SentenceTransformer(model_path, local_files_only=True)
+        self._lexical: dict[str, LexicalIndex] = {}
+        # Held while the store changes and while a word index is read or filled, so none is filled from old data.
+        self._lock = threading.RLock()
 
-    - ChromaDB runs locally.
-    - Embedding model loads only from local disk.
-    - No internet access is required during execution.
-    """
-
-    def __init__(
-        self,
-        persist_directory="chroma_db",
-        embedding_model="models/all-MiniLM-L6-v2"
-    ):
-        self.persist_directory = os.path.abspath(
-            persist_directory
-        )
-
-        self.embedding_model_path = os.path.abspath(
-            embedding_model
-        )
-
-        os.makedirs(
-            self.persist_directory,
-            exist_ok=True
-        )
-
-        # Verify local embedding model exists
-        if not os.path.exists(
-            self.embedding_model_path
-        ):
-            raise FileNotFoundError(
-                "Local embedding model not found.\n"
-                f"Expected path: {self.embedding_model_path}\n"
-                "Download the model on an internet-connected machine "
-                "and copy it into the models directory."
-            )
-
-        # Local persistent ChromaDB
-        # Chroma sends anonymous usage pings unless told not to. Nothing leaves this machine.
-        from chromadb.config import Settings as ChromaSettings
-
-        self.client = chromadb.PersistentClient(
-            path=self.persist_directory,
-            settings=ChromaSettings(anonymized_telemetry=False),
-        )
-
-        # Load embedding model strictly from local disk
-        self.embedding_model = SentenceTransformer(
-            self.embedding_model_path,
-            local_files_only=True
-        )
-
-        # Create or load local collection
-        self.collection = self.client.get_or_create_collection(
-            name="workbench_documents",
-            metadata={
-                "description": (
-                    "Local Sovereign AI Workbench "
-                    "document collection"
-                )
-            }
-        )
-
-    # --------------------------------------------------
-    # READ TEXT FILE
-    # --------------------------------------------------
-
-    def _read_text_file(self, file_path: str) -> str:
-        """
-        Read a UTF-8 text file.
-        """
-
-        with open(
-            file_path,
-            "r",
-            encoding="utf-8",
-            errors="ignore"
-        ) as file:
-            return file.read()
-
-    # --------------------------------------------------
-    # READ PDF FILE
-    # --------------------------------------------------
-
-    def _read_pdf_file(self, file_path: str) -> str:
-        """
-        Extract readable text from a PDF.
-        """
-
-        reader = PdfReader(file_path)
-
-        text_parts = []
-
-        for page in reader.pages:
-            page_text = page.extract_text()
-
-            if page_text:
-                text_parts.append(page_text)
-
-        return "\n".join(text_parts)
-
-    # --------------------------------------------------
-    # EXTRACT DOCUMENT TEXT
-    # --------------------------------------------------
+    # ------------------------------------------------------------ reading files
 
     def _extract_text(self, file_path: str) -> str:
-        """
-        Extract text depending on the file type.
-        """
-
-        extension = os.path.splitext(
-            file_path
-        )[1].lower()
-
-        if extension == ".txt":
-            return self._read_text_file(
-                file_path
-            )
-
+        """The text of a file. Pages of a PDF are separated by PAGE_BREAK."""
+        extension = os.path.splitext(file_path)[1].lower()
+        if extension in (".txt", ".md"):
+            with open(file_path, encoding="utf-8-sig", errors="ignore") as file:
+                return file.read().replace(PAGE_BREAK, "\n")
         if extension == ".pdf":
-            return self._read_pdf_file(
-                file_path
-            )
+            pages = [(page.extract_text() or "").replace(PAGE_BREAK, "\n") for page in PdfReader(file_path).pages]
+            # Broken fonts can give half characters, which no database can store.
+            return PAGE_BREAK.join(pages).encode("utf-8", "ignore").decode("utf-8")
+        raise ValueError(f"Unsupported document type: {extension}")
 
-        raise ValueError(
-            f"Unsupported document type: {extension}"
-        )
+    def _chunk_text(self, text: str) -> list[str]:
+        return [chunk.text for chunk in split_document(text)]
 
-    # --------------------------------------------------
-    # TEXT CHUNKING
-    # --------------------------------------------------
+    def _embed(self, texts: list[str]) -> np.ndarray:
+        return np.asarray(self.embedding_model.encode(texts, convert_to_numpy=True, show_progress_bar=False))
 
-    def _chunk_text(
-        self,
-        text: str,
-        chunk_size: int = 800,
-        overlap: int = 150
-    ) -> list:
-        """
-        Split text into overlapping chunks.
-        """
+    # ---------------------------------------------------------------- changing
 
-        if chunk_size <= overlap:
-            raise ValueError(
-                "chunk_size must be greater than overlap"
-            )
-
-        chunks = []
-
-        start = 0
-        text_length = len(text)
-
-        while start < text_length:
-
-            end = start + chunk_size
-
-            chunk = text[start:end].strip()
-
-            if chunk:
-                chunks.append(chunk)
-
-            start += chunk_size - overlap
-
-        return chunks
-
-    # --------------------------------------------------
-    # INGEST DOCUMENT
-    # --------------------------------------------------
-
-    def ingest_document(
-        self,
-        file_path: str,
-        owner: str,
-        session_id: str | None = None
-    ) -> int:
-        """
-        Read, chunk, embed, and store a document locally.
-
-        Every chunk is tagged with its owner (username). Queries filter on
-        the owner, so one user's documents never reach another user's prompt.
-
-        Returns:
-            Number of chunks stored.
-        """
-
-        if not owner:
+    def ingest_document(self, file_path: str, owner: str, session_id: str | None = None) -> int:
+        """Index a document for its owner, in place of an earlier version of it. Returns the number of passages."""
+        if not _is_owner(owner):
             raise ValueError("owner is required: documents must belong to a user")
+        path = os.path.abspath(file_path)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"File not found: {path}")
+        chunks = split_document(self._extract_text(path))
+        if not chunks:
+            raise ValueError("Document contains no readable text")
 
-        absolute_path = os.path.abspath(
-            file_path
-        )
-
-        if not os.path.exists(
-            absolute_path
-        ):
-            raise FileNotFoundError(
-                f"File not found: {absolute_path}"
-            )
-
-        text = self._extract_text(
-            absolute_path
-        )
-
-        if not text.strip():
-            raise ValueError(
-                "Document contains no readable text"
-            )
-
-        chunks = self._chunk_text(
-            text
-        )
-
-        file_name = os.path.basename(
-            absolute_path
-        )
-
-        # Generate a stable ID prefix based on the file path
-        document_hash = hashlib.sha256(
-            absolute_path.encode("utf-8")
-        ).hexdigest()
-
-        ids = []
-        embeddings = []
-        metadatas = []
-
-        for index, chunk in enumerate(chunks):
-
-            chunk_id = (
-                f"{document_hash}_chunk_{index}"
-            )
-
-            embedding = self.embedding_model.encode(
-                chunk,
-                convert_to_numpy=True
-            ).tolist()
-
-            ids.append(chunk_id)
-
-            embeddings.append(embedding)
-
-            metadatas.append({
-                "file_name": file_name,
-                "file_path": absolute_path,
-                "chunk_index": index,
-                "owner": owner,
-                "session_id": session_id or "",
-            })
-
-        # Remove old entries for the same document
-        try:
-            self.collection.delete(
-                where={
-                    "file_path": absolute_path
-                }
-            )
-        except Exception:
-            pass
-
-        # Store locally in ChromaDB
-        self.collection.add(
-            ids=ids,
-            documents=chunks,
-            embeddings=embeddings,
-            metadatas=metadatas
-        )
-
+        name = os.path.basename(path)
+        embeddings = self._embed([_search_text(name, chunk.text) for chunk in chunks])
+        # The owner is part of the id, so two users with the same path cannot replace each other's passages.
+        ids = [hashlib.sha256("\0".join((owner, path, str(i), chunk.text)).encode()).hexdigest()
+               for i, chunk in enumerate(chunks)]
+        first_page = int(path.lower().endswith(".pdf"))  # a PDF of one page has no page breaks; 0 means no pages
+        metadatas = [{"file_name": name, "file_path": path, "chunk_index": i, "owner": owner,
+                      "session_id": session_id or "", "section": chunk.section, "page": chunk.page or first_page}
+                     for i, chunk in enumerate(chunks)]
+        with self._lock:
+            # New passages first: if this fails, the earlier version is still there.
+            step = self.client.get_max_batch_size()
+            for i in range(0, len(ids), step):
+                part = slice(i, i + step)
+                self.collection.upsert(ids=ids[part], documents=[chunk.text for chunk in chunks[part]],
+                                       embeddings=embeddings[part], metadatas=metadatas[part])
+            self._delete(owner, _one_document(owner, path), keep=set(ids))
         return len(chunks)
 
-    # --------------------------------------------------
-    # QUERY RAG
-    # --------------------------------------------------
+    def delete_document(self, file_path: str, owner: str) -> int:
+        """Remove one document of this owner. Returns the number of passages removed."""
+        if not _is_owner(owner) or not file_path:
+            return 0
+        return self._delete(owner, _one_document(owner, os.path.abspath(file_path)))
 
-    def query_rag(
-        self,
-        query_text: str,
-        owner: str,
-        top_k: int = 3
-    ) -> str:
-        """
-        Search the local ChromaDB collection.
+    def delete_owner_documents(self, owner: str) -> int:
+        return self._delete(owner, {"owner": owner}) if _is_owner(owner) else 0
 
-        Returns formatted context for the LLM.
-        """
+    def _delete(self, owner: str, where: dict, keep: set[str] = frozenset()) -> int:
+        with self._lock:
+            try:
+                old = [i for i in self.collection.get(where=where, include=[])["ids"] if i not in keep]
+                step = self.client.get_max_batch_size()
+                for i in range(0, len(old), step):
+                    self.collection.delete(ids=old[i:i + step])
+            finally:
+                self._lexical.pop(owner, None)  # filled again from the store by the next question
+        return len(old)
 
-        if not query_text.strip() or not owner:
-            # No owner means no scope: fail closed rather than search everything.
-            return ""
+    # --------------------------------------------------------------- searching
 
-        collection_count = self.collection.count()
+    def _search_words(self, query_text: str, owner: str) -> dict[str, float]:
+        with self._lock:
+            index = self._lexical.get(owner)
+            if index is None:
+                rows = self.collection.get(where={"owner": owner}, include=["documents", "metadatas"])
+                index = self._lexical[owner] = LexicalIndex(
+                    (i, _search_text(meta.get("file_name", ""), text))
+                    for i, text, meta in zip(rows["ids"], rows["documents"], rows["metadatas"]))
+            return index.search(query_text, CANDIDATES)
 
-        if collection_count == 0:
-            return ""
+    def search(self, query_text: str, owner: str, top_k: int = 3) -> list[SearchHit]:
+        """The best passages of this owner's documents, best first."""
+        if not _is_owner(owner) or not query_text.strip() or top_k < 1:
+            return []
+        mine = {"owner": owner}
+        # Most chats have no documents behind them: skip the embedding work.
+        if not self.collection.get(where=mine, limit=1, include=[])["ids"]:
+            return []
 
-        # Most chats have no documents behind them: skip the embedding work entirely.
-        if not self.collection.get(where={"owner": owner}, limit=1, include=[]).get("ids"):
-            return ""
+        question = self._embed([query_text])[0]
+        near = self.collection.query(query_embeddings=[question], n_results=max(CANDIDATES, top_k), where=mine,
+                                     include=[])
+        words = self._search_words(query_text, owner)
+        rows = self.collection.get(ids=list({*near["ids"][0], *words}), where=mine,
+                                   include=["documents", "metadatas", "embeddings"])
+        if not rows["ids"]:
+            return []
+        vectors = np.asarray(rows["embeddings"])
+        lengths = np.linalg.norm(vectors, axis=1) * np.linalg.norm(question)
+        meaning = vectors @ question / np.maximum(lengths, 1e-12)
+        hits = [SearchHit(text=text, source=meta.get("file_name", "Unknown"), page=meta.get("page") or None,
+                          section=meta.get("section", ""), score=float(similar) + words.get(i, 0.0))
+                for i, text, meta, similar in zip(rows["ids"], rows["documents"], rows["metadatas"], meaning)]
+        return sorted(hits, key=lambda hit: (-hit.score, hit.source, hit.text))[:top_k]
 
-        query_embedding = self.embedding_model.encode(
-            query_text,
-            convert_to_numpy=True
-        ).tolist()
-
-        results = self.collection.query(
-            query_embeddings=[
-                query_embedding
-            ],
-            n_results=min(
-                top_k,
-                collection_count
-            ),
-            where={"owner": owner},
-        )
-
-        documents = results.get(
-            "documents",
-            [[]]
-        )
-
-        metadatas = results.get(
-            "metadatas",
-            [[]]
-        )
-
-        if not documents or not documents[0]:
-            return ""
-
-        context_parts = []
-
-        for index, document in enumerate(
-            documents[0]
-        ):
-
-            metadata = {}
-
-            if metadatas and metadatas[0]:
-                metadata = metadatas[0][index]
-
-            file_name = metadata.get(
-                "file_name",
-                "Unknown"
-            )
-
-            context_parts.append(
-                f"[Context {index + 1} | Source: {file_name}]\n"
-                f"{document}"
-            )
-
-        return "\n\n".join(
-            context_parts
-        )
+    def query_rag(self, query_text: str, owner: str, top_k: int = 3) -> str:
+        """The same passages as text for the model."""
+        return "\n\n".join(f"[Context {number} | Source: {hit.source}]\n{hit.text}"
+                           for number, hit in enumerate(self.search(query_text, owner, top_k), 1))
 
 
-# --------------------------------------------------
-# LAZY LOCAL RAG ENGINE
-# --------------------------------------------------
+# ------------------------------------------------------------- shared engine
 
-rag_engine = None
-rag_engine_error = None
+rag_engine: LocalRAGEngine | None = None
+rag_engine_error: Exception | None = None
+_engine_lock = threading.Lock()
 
 
-def get_rag_engine():
+def get_rag_engine() -> LocalRAGEngine:
+    """Loaded on first use. A failure is remembered: loading is slow and would fail again for every question."""
     global rag_engine, rag_engine_error
-
-    if rag_engine is not None:
+    with _engine_lock:
+        if rag_engine is None:
+            if rag_engine_error is not None:
+                raise rag_engine_error
+            try:
+                rag_engine = LocalRAGEngine()
+            except Exception as error:
+                rag_engine_error = error
+                raise
         return rag_engine
 
-    if rag_engine_error is not None:
-        raise rag_engine_error
 
+def ingest_document(file_path: str, owner: str, session_id: str | None = None) -> int:
+    return get_rag_engine().ingest_document(file_path, owner, session_id)
+
+
+def search_documents(query_text: str, owner: str, top_k: int = 3) -> list[SearchHit]:
     try:
-        rag_engine = LocalRAGEngine()
-        return rag_engine
-    except Exception as error:
-        rag_engine_error = error
-        raise
+        engine = get_rag_engine()
+    except FileNotFoundError:  # no embedding model: chats go on without documents
+        return []
+    return engine.search(query_text, owner, top_k)
 
 
-# --------------------------------------------------
-# CONVENIENCE FUNCTIONS
-# --------------------------------------------------
-
-def ingest_document(
-    file_path: str,
-    owner: str,
-    session_id: str | None = None
-) -> int:
-    """
-    Ingest a document into the local ChromaDB, scoped to its owner.
-    """
-
-    return get_rag_engine().ingest_document(
-        file_path,
-        owner,
-        session_id
-    )
-
-
-def query_rag(
-    query_text: str,
-    owner: str,
-    top_k: int = 3
-) -> str:
-    """
-    Query the local RAG database.
-    """
-
+def query_rag(query_text: str, owner: str, top_k: int = 3) -> str:
     try:
         engine = get_rag_engine()
     except FileNotFoundError:
         return ""
+    return engine.query_rag(query_text, owner, top_k)
 
-    return engine.query_rag(
-        query_text,
-        owner,
-        top_k
-    )
+
+def delete_document(file_path: str, owner: str) -> int:
+    """Remove one document of this owner from the index. The file itself is not touched."""
+    return get_rag_engine().delete_document(file_path, owner)
+
 
 def delete_owner_documents(owner: str) -> None:
-    """Remove every indexed chunk that belongs to one user (account deletion)."""
-    if not owner:
+    """Remove everything indexed for one user (account deletion)."""
+    if not _is_owner(owner):
         return
     try:
-        engine = get_rag_engine()
+        get_rag_engine().delete_owner_documents(owner)
     except FileNotFoundError:
-        return
-    engine.collection.delete(where={"owner": owner})
+        # Without the embedding model nothing can be searched, but the text is still on disk and must go.
+        if os.path.isdir(INDEX_FOLDER):
+            _open_store(os.path.abspath(INDEX_FOLDER))[1].delete(where={"owner": owner})

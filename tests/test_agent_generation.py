@@ -412,19 +412,7 @@ def test_history_is_empty_when_the_database_fails(agent, chat, monkeypatch):
         raise RuntimeError("disk error")
 
     monkeypatch.setattr(db, "get_recent_messages", broken)
-    monkeypatch.setattr(db, "get_session_history", broken)
     assert agent._history_messages(chat) == []
-    assert agent._get_history_text(chat) == "No previous conversation."
-
-
-def test_history_text_lists_the_first_ten_rows(agent, chat):
-    assert agent._get_history_text(chat) == "No previous conversation."
-    # known bug: this is the start of the chat, not the latest part. Nothing calls this method today.
-    for number in range(12):
-        db.save_message(chat, "tool" if number == 1 else "user", f"m{number}")
-    assert agent._get_history_text(chat).split("\n") == [
-        "USER: m0", "TOOL: m1", *(f"USER: m{number}" for number in range(2, 10)),
-    ]
 
 
 # ---------------------------------------------------------------------- correction

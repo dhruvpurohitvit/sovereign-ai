@@ -21,6 +21,7 @@ export default function HubSearch({ setNotice }) {
     }
   }
 
+  // known bug: this only loads, so the button that says "Hide files" does not hide them.
   async function toggleFiles(repoId) {
     try {
       setFiles({ ...files, [repoId]: await api.modelFiles(repoId, token) });

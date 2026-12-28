@@ -3,24 +3,22 @@ import { api } from "../../api";
 import ErrorNotice from "../../components/ErrorNotice";
 import HubSearch from "./HubSearch";
 
-const popularModels = [
-  ["qwen2.5:3b", "Fast general-purpose assistant"],
-  ["qwen2.5-coder:3b", "Code generation and debugging"],
-  ["llama3.2:3b", "Lightweight reasoning model"],
-  ["mistral:7b", "General reasoning model"],
-  ["phi3:mini", "Compact high-performance model"],
-];
+// A speed is only shown when it was measured on this computer.
+const speed = (model) =>
+  model.tokens_per_second ? `${model.tokens_per_second.toFixed(0)} tokens/s, ${model.speed}` : model.speed;
 
 export default function ModelHub() {
   const [models, setModels] = useState([]);
   const [downloaded, setDownloaded] = useState([]);
+  const [choices, setChoices] = useState([]);
   const [notice, setNotice] = useState("");
 
   const refresh = () =>
-    Promise.all([api.models(), api.downloadedModels()])
-      .then(([active, disk]) => {
+    Promise.all([api.models(), api.downloadedModels(), api.modelPresets()])
+      .then(([active, disk, { models: known }]) => {
         setModels(active);
         setDownloaded(disk);
+        setChoices(known.filter((model) => !model.installed));
       })
       .catch((error) => setNotice(error.message));
 
@@ -90,17 +88,21 @@ export default function ModelHub() {
         ))}
       </section>
       <section className="hub-section">
-        <h2>Quick pull</h2>
+        <h2>Models for this computer</h2>
         <div className="popular-grid">
-          {popularModels.map(([name, description]) => (
+          {choices.map((model) => (
             <button
               className="model-card pull"
-              key={name}
-              onClick={() => action(() => api.pullModel(name), `${name} pulled successfully`)}
+              key={model.tag}
+              disabled={!model.fits}
+              onClick={() => action(() => api.pullModel(model.tag), `${model.tag} pulled successfully`)}
             >
-              <strong>{name}</strong>
-              <small>{description}</small>
-              <span>Pull model →</span>
+              <strong>{model.tag}</strong>
+              <small>{model.why}</small>
+              <small>
+                {(model.download_bytes / 1e9).toFixed(1)} GB · {model.licence} · {speed(model)}
+              </small>
+              <span>{model.fits ? "Pull model →" : "Does not fit"}</span>
             </button>
           ))}
         </div>
