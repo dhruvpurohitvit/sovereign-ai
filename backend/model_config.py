@@ -30,7 +30,7 @@ import time
 import urllib.request
 from dataclasses import dataclass
 
-from backend import ollama_guard
+from backend import hardware, ollama_guard
 
 ROLES = ("general", "coder", "vision")
 OLLAMA_URL = (os.getenv("OLLAMA_HOST") or ollama_guard.URL).rstrip("/")
@@ -98,18 +98,9 @@ TIERS_BY_NAME = {tier.name: tier for tier in TIERS}
 
 
 def detect_vram_gb() -> float | None:
-    """Total memory of the largest NVIDIA GPU, or None when there is none."""
-    try:
-        import pynvml
-
-        pynvml.nvmlInit()
-        sizes = [
-            pynvml.nvmlDeviceGetMemoryInfo(pynvml.nvmlDeviceGetHandleByIndex(i)).total
-            for i in range(pynvml.nvmlDeviceGetCount())
-        ]
-        return max(sizes) / 1024**3 if sizes else None
-    except Exception:
-        return None
+    """Own memory of the largest GPU in GiB, or None without one (or with only an integrated GPU)."""
+    total = hardware.detect().vram_total_bytes
+    return total / 1024**3 if total else None
 
 
 def select_tier(vram_gb: float | None = None, override: str | None = None) -> Tier:
