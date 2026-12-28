@@ -419,6 +419,9 @@ def ensure_ollama() -> str:
     return ollama
 
 
+UNVERIFIED = 86  # pulled, but its files are damaged or could not be checked
+
+
 def pull_model(ollama: str, tag: str) -> int:
     from backend import setup_models
 
@@ -429,7 +432,7 @@ def pull_model(ollama: str, tag: str) -> int:
             code = ollama_guard.pull(ollama, tag, timeout=6 * 3600).returncode
         except (OSError, subprocess.TimeoutExpired):
             return 1
-    return code if code != 0 or setup_models.verify(tag) else 1
+    return code if code != 0 or setup_models.verify(tag) else UNVERIFIED
 
 
 def installed_models() -> set[str]:
@@ -452,14 +455,17 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
     def full(tag: str) -> str:
         return tag if ":" in tag else f"{tag}:latest"
 
-    have = installed_models()
+    have = installed_models() - model_config.unverified_models()
     missing = [role for role in model_config.ROLES
                if not any(full(tag) in have for tag in model_config.candidates_for(role))]
     if missing and not skip:
-        if ask or "download_models" not in config:
-            say("  Recommended for this computer: "
-                + ", ".join(dict.fromkeys(model_config.candidates_for(role)[0] for role in missing)))
+        wanted = list(dict.fromkeys(model_config.candidates_for(role)[0] for role in missing))
+        # A yes counts for the models that were named then, not for others that a later version recommends.
+        if ask or "download_models" not in config or (config["download_models"] and config.get("agreed") != wanted):
+            say("  Recommended for this computer: " + ", ".join(wanted))
             config["download_models"] = ask_yes("Download them now (several GB)? You can also pick your own later.", True)
+            if config["download_models"]:
+                config["agreed"] = wanted
         skip = not config["download_models"]
     chosen: dict[str, str] = {}
     for role in model_config.ROLES:
@@ -467,6 +473,8 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
         ready = next((tag for tag in options if full(tag) in have), None)
         if ready:
             chosen[role] = ready
+            if ready != options[0]:
+                say(f"  {options[0]} is recommended for this computer; you have {ready}. Get it in the Model hub.")
             continue
         if skip:
             continue
@@ -475,10 +483,13 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
                 chosen[role] = tag
                 break
             say(f"  Downloading {tag} (several GB, once)...")
-            if pull_model(ollama, tag) == 0:
+            code = pull_model(ollama, tag)
+            if code == 0:
                 chosen[role] = tag
                 have.add(full(tag))
                 break
+            if code == UNVERIFIED:  # another download would not help
+                fail(f"{tag} was downloaded but not accepted; the reason is above. Then run this again.")
             say(f"  ! {tag} is not available here; trying the next option.")
         else:
             fail(f"Downloading the {role} model failed. Check your internet connection and run this again.")

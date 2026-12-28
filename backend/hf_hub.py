@@ -22,6 +22,7 @@ import requests
 from huggingface_hub import HfApi, close_session
 
 from backend import egress
+from backend.hardware import file_sha256
 from backend.logger import get_logger
 
 log = get_logger("hf_hub")
@@ -34,6 +35,7 @@ MODEL_FILES = (".gguf", ".safetensors")
 RECORD = ".checksums.json"  # what was verified, so that a file can be checked again before it is loaded
 _CHUNK = 1024 * 1024
 _ABANDONED_SECONDS = 24 * 3600
+_hashing = threading.Lock()  # one whole file at a time: several would only fight over the disk
 
 
 class DownloadCancelled(Exception):
@@ -57,11 +59,6 @@ def _owner_internet(method):
 def _size(size: int) -> str:
     megabytes = size / 1024**2
     return f"{megabytes:.1f} MB" if megabytes < 1024 else f"{megabytes / 1024:.2f} GB"
-
-
-def _sha256(path: str) -> str:
-    with open(path, "rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 class HFHubManager:
@@ -95,6 +92,8 @@ class HFHubManager:
     # ------------------------------------------------------------ downloading
 
     def start_download(self, repo_id: str, filename: str, token: str | None = None) -> str:
+        if not filename.endswith(MODEL_FILES):  # anything else could replace our own records
+            raise ValueError(f"Only {' and '.join(MODEL_FILES)} files can be downloaded")
         # No slash: the id is one part of the address that reports the progress.
         download_id = f"{repo_id}_{filename}".replace("/", "_")
         with self._lock:
@@ -126,8 +125,6 @@ class HFHubManager:
 
     @_owner_internet
     def download_file_background(self, repo_id: str, filename: str, download_id: str, token: str | None = None):
-        if download_id not in self._cancel:
-            self._begin(repo_id, filename, download_id)
         state, cancel = self.downloads[download_id], self._cancel[download_id]
         temporary = os.path.join(MODELS_DIR, f".{uuid.uuid4().hex}.part")
         try:
@@ -142,8 +139,13 @@ class HFHubManager:
                 if cancel.is_set():
                     raise DownloadCancelled
                 name = os.path.basename(state["path"])
+                before = self._records().get(name)
                 self._remember(name, {"sha256": expected, "repo": repo_id, "file": filename, "commit": commit})
-                os.replace(temporary, state["path"])
+                try:
+                    os.replace(temporary, state["path"])
+                except OSError:  # the older file is still there, for example because it is in use
+                    self._remember(name, before)
+                    raise
                 state.update(progress=100, sha256=expected, commit=commit, status="completed")
             log.info(f"Downloaded and verified {repo_id}/{filename} at {commit}")
         except DownloadCancelled:
@@ -181,9 +183,11 @@ class HFHubManager:
             for chunk in response.iter_content(_CHUNK):
                 if cancel.is_set():
                     raise DownloadCancelled
+                done += len(chunk)
+                if total and done > total:
+                    raise ValueError("The server sent more than the published size, so the download was stopped")
                 file.write(chunk)
                 digest.update(chunk)
-                done += len(chunk)
                 state["downloaded_bytes"], state["downloaded_mb"] = done, _size(done)
                 if total:
                     state["progress"] = min(99, done * 100 // total)  # 100 only after the check
@@ -213,10 +217,14 @@ class HFHubManager:
         except (OSError, ValueError):
             return {}
 
-    def _remember(self, name: str, record: dict) -> None:
+    def _remember(self, name: str, record: dict | None) -> None:
+        """Save what is known about a file, or forget it with None."""
         path = os.path.join(MODELS_DIR, RECORD)
+        records = {**self._records(), name: record}
+        if record is None:
+            del records[name]
         with open(path + ".new", "w", encoding="utf-8") as file:
-            json.dump({**self._records(), name: record}, file, indent=1)
+            json.dump(records, file, indent=1)
         os.replace(path + ".new", path)
 
     def check_before_loading(self, name: str) -> None:
@@ -226,7 +234,9 @@ class HFHubManager:
         if not isinstance(record, dict) or not record.get("sha256"):
             raise ValueError(f"{name} was never checked against a published checksum. "
                              "Download it again in the Model hub.")
-        if _sha256(os.path.join(MODELS_DIR, name)) != record["sha256"]:
+        with _hashing:
+            actual = file_sha256(os.path.join(MODELS_DIR, name))
+        if actual != record["sha256"]:
             raise ValueError(f"{name} changed after it was downloaded. Download it again in the Model hub.")
 
     def list_local_downloaded_files(self):

@@ -16,7 +16,7 @@ S = 1_000_000_000  # Ollama counts in nanoseconds
 
 
 class FakeOllama:
-    """Set the attributes to act out a situation. `chats` and `unloaded` hold what was asked."""
+    """Set the attributes to act out a situation. `chats` holds what was asked."""
 
     def __init__(self):
         self.version = "0.40.0"
@@ -33,7 +33,7 @@ class FakeOllama:
         self.hold.set()
         self.cut_off = False
         self.hung_up = threading.Event()
-        self.chats, self.unloaded = [], []
+        self.chats = []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -59,7 +59,6 @@ class FakeOllama:
                 if self.path == "/api/show":
                     return self.reply({"capabilities": fake.capabilities})
                 if self.path == "/api/generate":
-                    fake.unloaded.append(body["model"])
                     fake.loaded.pop(body["model"], None)
                     return self.reply({"done": True})
                 fake.chats.append(body)

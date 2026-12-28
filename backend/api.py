@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -246,7 +246,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-HF-Token"],
 )
 
 
@@ -996,21 +996,22 @@ def model_roles():
 
 
 @app.get("/models/search")
-def search_models(q: str, hf_token: Optional[str] = None):
-    clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    return hf_manager.search_models(q, token=clean_token)
+def search_models(q: str, x_hf_token: str = Header("")):  # a header, because addresses end up in logs
+    return hf_manager.search_models(q, token=x_hf_token.strip() or None)
 
 
 @app.get("/models/files")
-def model_files(repo_id: str, hf_token: Optional[str] = None):
-    clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    return hf_manager.get_model_files(repo_id, token=clean_token)
+def model_files(repo_id: str, x_hf_token: str = Header("")):
+    return hf_manager.get_model_files(repo_id, token=x_hf_token.strip() or None)
 
 
 @app.post("/models/download")
 def download_model(repo_id: str = Form(...), filename: str = Form(...), hf_token: Optional[str] = Form(None)):
     clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    dl_id = hf_manager.start_download(repo_id, filename, token=clean_token)
+    try:
+        dl_id = hf_manager.start_download(repo_id, filename, token=clean_token)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return {"download_id": dl_id}
 
 
@@ -1049,8 +1050,9 @@ def pull_model(model_name: str = Form(...)):
         raise HTTPException(status_code=502, detail=str(error)) from error
     if result.returncode != 0:
         raise HTTPException(status_code=502, detail=result.stderr or "Ollama pull failed")
-    if not setup_models.verify(model_name):
-        raise HTTPException(status_code=502, detail=f"{model_name} is damaged. Remove it and download it again.")
+    good, found = setup_models.check_pull(model_name)
+    if not good:
+        raise HTTPException(status_code=502, detail=found)
     return {"success": True, "model_id": model_name, "output": result.stdout}
 
 

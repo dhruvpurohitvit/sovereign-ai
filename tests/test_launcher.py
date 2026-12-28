@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend import api
@@ -132,3 +133,37 @@ def test_ollama_runs_with_speed_settings_on_this_computer_only(monkeypatch):
     assert env["OLLAMA_FLASH_ATTENTION"] == "1" and env["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
     monkeypatch.setenv("OLLAMA_KV_CACHE_TYPE", "f16")
     assert sovereign.ollama_env()["OLLAMA_KV_CACHE_TYPE"] == "f16"  # the user's own choice wins
+
+
+def test_a_smaller_installed_model_is_used_and_nothing_is_downloaded(monkeypatch, capsys):
+    from backend import model_config
+
+    monkeypatch.delenv("SOVEREIGN_TIER", raising=False)
+    monkeypatch.setattr(model_config, "_active", model_config.TIERS_BY_NAME["large"])
+    monkeypatch.setattr(sovereign, "installed_models", lambda: {"qwen3:8b", "qwen3-vl:8b"})
+    monkeypatch.setattr(sovereign, "pull_model", lambda *_: pytest.fail("downloaded without asking"))
+    sovereign.ensure_models("ollama", skip=False, config={"download_models": True})
+    assert "qwen3:14b is recommended" in capsys.readouterr().out
+
+
+def test_an_older_yes_does_not_cover_other_models(monkeypatch):
+    from backend import model_config
+
+    monkeypatch.setattr(model_config, "_active", model_config.TIERS_BY_NAME["medium"])
+    monkeypatch.setattr(sovereign, "installed_models", lambda: set())
+    monkeypatch.setattr(sovereign, "ask_yes", lambda *_: False)
+    monkeypatch.setattr(sovereign, "pull_model", lambda *_: pytest.fail("downloaded without asking"))
+    sovereign.ensure_models("ollama", skip=False, config={"download_models": True, "agreed": ["qwen3:4b"]})
+
+
+def test_an_unverified_model_is_neither_used_nor_followed_by_other_downloads(monkeypatch):
+    from backend import model_config
+
+    monkeypatch.setattr(model_config, "_active", model_config.TIERS_BY_NAME["medium"])
+    model_config.set_verified("qwen3:8b", False)
+    monkeypatch.setattr(sovereign, "installed_models", lambda: {"qwen3:8b", "qwen3-vl:8b"})
+    pulled = []
+    monkeypatch.setattr(sovereign, "pull_model", lambda _, tag: pulled.append(tag) or sovereign.UNVERIFIED)
+    with pytest.raises(SystemExit):
+        sovereign.ensure_models("ollama", skip=False, config={})
+    assert pulled == ["qwen3:8b"]

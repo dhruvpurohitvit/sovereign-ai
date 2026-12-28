@@ -178,15 +178,10 @@ export const api = {
   // Model management
   models: () => request("/models/list"),
   searchModels: (query, token) =>
-    request(
-      `/models/search?q=${encodeURIComponent(query)}&hf_token=${encodeURIComponent(token || "")}`
-    ),
+    // The token goes in a header: addresses end up in logs.
+    request(`/models/search?q=${encodeURIComponent(query)}`, { headers: { "X-HF-Token": token || "" } }),
   modelFiles: (repoId, token) =>
-    request(
-      `/models/files?repo_id=${encodeURIComponent(repoId)}&hf_token=${encodeURIComponent(
-        token || ""
-      )}`
-    ),
+    request(`/models/files?repo_id=${encodeURIComponent(repoId)}`, { headers: { "X-HF-Token": token || "" } }),
   startDownload: (repoId, filename, token) =>
     request("/models/download", {
       method: "POST",

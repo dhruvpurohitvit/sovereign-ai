@@ -75,9 +75,8 @@ def test_every_candidate_is_explained_and_only_a_measurement_has_a_number():
         assert option.why and option.download_bytes > 0 and option.licence
         assert option.licence_source.startswith("https://") and option.licence_checked
         if option.tag == "qwen3:8b":
-            assert (option.speed, option.tokens_per_second, option.installed) == ("measured here", 41.5, True)
+            assert (option.tokens_per_second, option.installed) == (41.5, True)
         else:
-            assert option.speed == "not measured yet"
             assert option.tokens_per_second is option.first_token_s is option.tool_accuracy is None
 
 
@@ -109,7 +108,7 @@ def test_the_preset_setting(monkeypatch):
     monkeypatch.setenv("SOVEREIGN_PRESET", "Fast")
     assert model_config.candidates_for("general") == ("qwen3:1.7b", "qwen3:8b")
     assert model_config.model_for("coder", installed={"qwen3:8b"}) == "qwen3:8b"  # not downloaded yet
-    assert model_config.candidates_for("vision") == ("qwen3-vl:8b", "qwen2.5vl:7b")
+    assert model_config.candidates_for("vision")[:2] == ("qwen3-vl:8b", "qwen2.5vl:7b")
     monkeypatch.setenv("SOVEREIGN_PRESET", "smartest")
     assert model_config.candidates_for("general") == ("qwen3:8b",)  # the proposal is not used before it was measured
     monkeypatch.setenv("SOVEREIGN_MODEL_GENERAL", "mine:1b")
@@ -117,3 +116,27 @@ def test_the_preset_setting(monkeypatch):
     monkeypatch.setenv("SOVEREIGN_PRESET", "huge")
     with pytest.raises(ValueError, match="SOVEREIGN_PRESET"):
         model_config.candidates_for("coder")
+
+
+def test_a_card_too_small_for_any_model_leaves_the_work_to_the_processor():
+    for vram in (2, 3):
+        chosen = choose(computer(vram, ram=32))
+        assert chosen["fast"].model == "qwen3:1.7b" and all(preset.fits for preset in chosen.values())
+        assert "qwen3.6:35b" not in {preset.model for preset in chosen.values()}
+
+
+def test_an_unmeasured_model_in_ram_is_never_the_only_offer():
+    tight = {"qwen3:1.7b": result(3, accuracy=0.1)}  # the only one that fits the card cannot use tools
+    for preset in choose(computer(4, ram=32), tight).values():
+        assert preset.model != "qwen3.6:35b" or preset.needs_measuring
+
+
+def test_an_automatic_tier_uses_a_smaller_model_that_is_here(monkeypatch):
+    for name in ("SOVEREIGN_TIER", "SOVEREIGN_PRESET", *(f"SOVEREIGN_MODEL_{role.upper()}" for role in model_config.ROLES)):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(model_config, "_active", model_config.TIERS_BY_NAME["large"])
+    assert model_config.model_for("general", installed={"qwen3:8b"}) == "qwen3:8b"
+    assert model_config.model_for("general", installed={"qwen3:8b", "qwen3:14b"}) == "qwen3:14b"
+    assert model_config.model_for("general", installed=set()) == "qwen3:14b"
+    monkeypatch.setenv("SOVEREIGN_TIER", "large")  # the operator's own choice stays
+    assert model_config.candidates_for("general") == ("qwen3:14b",)
