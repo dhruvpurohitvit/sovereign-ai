@@ -89,7 +89,7 @@ The first run sets up everything and tells you what it is doing:
 | 4 | Installs and starts **Ollama**, which runs the models (offers to install it with winget / Homebrew / the official script). |
 | 5 | Finds the models that fit your GPU and asks whether to download them now (several GB, once). |
 | 6 | Downloads the small document-search model. |
-| 7 | Checks for Docker. Without it, everything works except running code. |
+| 7 | Checks for Docker. Without it, everything works except running code. The server never downloads images itself, so fetch the ones you need once, for example `docker pull python:3.12-alpine`. |
 | 8 | Asks whether friends on other networks should reach you. If yes, it sets up a free Tailscale Funnel address. |
 
 Then it starts Sovereign **in the background** and opens it in its own window. On a fresh install you first **create the owner account** (there is no default password). Windows may ask whether to allow Python on your network; allow it for private networks so phones can connect.
@@ -230,10 +230,11 @@ A friend 20 km or 80 km away types a question on their phone. This is the whole 
 
 No OpenAI, Anthropic, Google or any other AI service is involved at any point. That is enforced, not just promised:
 
-- **Outbound firewall** (`backend/egress.py`). Inside the server process, every outgoing connection and DNS lookup to anything other than this computer or your private network is refused and logged. A library that tries to send telemetry simply fails. The one exception is the **Model hub**, which only you (the host) can use, to download model weights. That permission applies only to the download itself, and a guest's request can never use it.
+- **Outbound firewall** (`backend/egress.py`). Python code in the server process cannot connect, send or look up a name outside this computer and your private network, and it can start only Docker and Ollama. Each refusal is saved in `storage/egress.jsonl` with the time, process, destination and reason. The one exception is the **Model hub**, which only you (the host) can use to download model weights: it opens for at most 60 seconds at a time, and that is logged too.
+- **What it does not cover yet:** compiled libraries that open their own connections, and Ollama and Docker themselves. The Ollama desktop app, for example, checks for updates. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists every known gap.
 - **Telemetry switched off** for ChromaDB, Hugging Face and LangChain as well, in case the firewall is ever disabled.
 - **Ollama listens on this computer only** (`127.0.0.1`), so nobody on your Wi-Fi can use your GPU directly.
-- Everyone can tap **🔒 Private: answered on the host's laptop** in the chat to see the models in use, "Cloud AI services used: none", and the number of blocked outbound attempts (`GET /privacy`).
+- Everyone can tap **🔒 Private: answered on the host's laptop** in the chat to see the models in use, "Cloud AI services used: none", and the number of blocked outbound attempts (`GET /privacy`, after signing in).
 
 Keep the Sovereign folder **out of OneDrive, Dropbox or Google Drive**. Chats are stored in that folder, and a sync app would upload them. On Windows, the launcher spots OneDrive and offers to move itself to `C:\Sovereign`.
 

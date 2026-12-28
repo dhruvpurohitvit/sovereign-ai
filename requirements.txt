@@ -52,7 +52,7 @@ segno          # QR codes for pairing a phone
 
 requests
 httpx
-huggingface-hub
+huggingface-hub>=1.0  # close_session, used when the download window closes
 psutil
 
 

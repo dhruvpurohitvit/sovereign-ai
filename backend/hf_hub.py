@@ -2,7 +2,7 @@ import os
 import threading
 import requests
 from typing import Dict, Any
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, close_session
 from backend import egress
 from backend.logger import get_logger
 
@@ -15,8 +15,11 @@ def _owner_internet(method):
 
     @functools.wraps(method)
     def wrapper(*args, **kwargs):
-        with egress.allowed("Model hub (host)"):
-            return method(*args, **kwargs)
+        with egress.allowed(f"Model hub (host): {method.__name__}"):
+            try:
+                return method(*args, **kwargs)
+            finally:
+                close_session()  # a connection kept for reuse would outlive the window
 
     return wrapper
 

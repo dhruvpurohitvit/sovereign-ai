@@ -706,7 +706,8 @@ def supervise(port: int) -> None:
         log = open(LOGS / "server.log", "ab")
         flags = {"creationflags": 0x08000000} if IS_WIN else {}
         state["server"] = subprocess.Popen(
-            [str(VENV_PY), "-m", "uvicorn", "backend.api:app", "--host", "0.0.0.0", "--port", str(port)],
+            [str(VENV_PY), "-m", "uvicorn", "backend.api:app", "--host", "0.0.0.0", "--port", str(port),
+             "--loop", "asyncio"],  # the outbound firewall cannot guard uvloop
             cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **flags,
         )
 

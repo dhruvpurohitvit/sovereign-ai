@@ -2,7 +2,13 @@ import os
 import shutil
 import tempfile
 import subprocess
+import uuid
 from pathlib import Path
+
+from backend import egress
+from backend.logger import get_logger
+
+log = get_logger("sandbox")
 
 
 # ==========================================================
@@ -128,7 +134,7 @@ def is_docker_available() -> bool:
 
     try:
 
-        result = subprocess.run(
+        result = egress.run(
             [
                 "docker",
                 "--version"
@@ -219,6 +225,8 @@ def execute_code(
     """
 
     temp_directory = None
+
+    container_name = f"sovereign-sandbox-{uuid.uuid4().hex}"
 
     try:
 
@@ -318,6 +326,10 @@ def execute_code(
 
             "--rm",
 
+            # Never download an image from inside the server
+            "--pull",
+            "never",
+
             # ------------------------------------------
             # SECURITY
             # ------------------------------------------
@@ -344,10 +356,7 @@ def execute_code(
             # ------------------------------------------
 
             "--name",
-            (
-                f"sovereign-sandbox-"
-                f"{os.getpid()}"
-            ),
+            container_name,
 
             # ------------------------------------------
             # MOUNT TEMP DIRECTORY
@@ -383,7 +392,7 @@ def execute_code(
         # RUN CONTAINER
         # --------------------------------------------------
 
-        result = subprocess.run(
+        result = egress.run(
             docker_command,
             capture_output=True,
             text=True,
@@ -413,6 +422,13 @@ def execute_code(
         # EXECUTION FAILURE
         # --------------------------------------------------
 
+        if result.returncode == 125 and "No such image" in result.stderr:
+
+            result.stderr = (
+                f"The sandbox image is not on this computer yet. "
+                f"The host can fetch it once with: docker pull {image}"
+            )
+
         return {
 
             "success": False,
@@ -432,6 +448,19 @@ def execute_code(
     # ======================================================
 
     except subprocess.TimeoutExpired as error:
+
+        # Stopping the docker command does not stop the container.
+        try:
+
+            egress.run(
+                ["docker", "rm", "--force", container_name],
+                capture_output=True,
+                timeout=30
+            )
+
+        except (OSError, subprocess.TimeoutExpired) as cleanup_error:
+
+            log.error(f"Container {container_name} may still be running: {cleanup_error}")
 
         stdout = error.stdout or ""
 

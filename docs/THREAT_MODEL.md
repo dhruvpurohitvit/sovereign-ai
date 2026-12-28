@@ -1,6 +1,6 @@
 # Threat model
 
-Status: Phase 0, 2026-12-28, commit `1ae9e04`. Each gap below says how it was found:
+Status: Phase 0, 2026-12-28, commit `1ae9e04`; threats 1, 2, 6 and 7 updated in Phase 0.5, 2026-12-29. Each gap below says how it was found:
 **tested** means a probe was run on Windows 11 with Python 3.11, **read** means it was found by reading the code.
 
 ## What is protected
@@ -34,36 +34,42 @@ every security decision.
 
 ### 1. Exfiltration through the server process
 
-`backend/egress.py` replaces `socket.connect`, `connect_ex` and `getaddrinfo`. That covers ordinary Python libraries,
-but it is not a complete barrier.
+`backend/egress.py` uses Python's audit hook, which reports socket and process calls from C before they happen. asyncio on
+Windows and multiprocessing on Linux are not reported, so those are guarded separately. Tests: `tests/test_firewall.py`.
 
-| Path to a public address | Result | Found |
-|---|---|---|
-| `socket.connect` | Refused and logged | tested |
-| `asyncio.open_connection` on Windows (`ProactorEventLoop`) | **Connected, not logged** | tested |
-| UDP `sendto` | **Sent, not logged** | tested |
-| `socket.gethostbyname` | **Resolved, not logged** | tested |
-| Any address on the private network | Allowed by design, so another device at home or in the office is reachable | read |
+| Path to a public address | Phase 0 | Now | Found |
+|---|---|---|---|
+| `socket.connect` | Refused and logged | Refused and logged | tested |
+| asyncio TCP and UDP on Windows (`ProactorEventLoop`) | **Connected, not logged** | Refused and logged | tested |
+| Any connection under `uvloop`, which a Linux install picked by default | **Connected, not logged** | Server refuses to start on it | tested |
+| UDP `sendto`, `sendmsg` | **Sent, not logged** | Refused and logged | tested |
+| `gethostbyname`, reverse lookups | **Resolved, not logged** | Refused and logged | tested |
+| Model hub connection kept for reuse | **Stayed open after the window** | Closed with the window | tested |
+| A compiled library that opens its own socket (`grpcio` and `hf-xet` are installed) | Not seen | **Still not seen** | read |
+| Any address on the private network | Allowed by design | **Still allowed** | read |
 
-The asyncio result matters most: FastAPI runs on asyncio, so any async library in this process can get out.
+Refusals and internet windows are saved in `storage/egress.jsonl` with time, process, destination and reason. The file is
+limited to about 10 MB in two parts, so a flood pushes out the oldest entries. It is not tamper-proof until Phase 8.
+A window lasts at most 60 seconds for new connections, and a download already running may finish. During a window the
+thread may reach any address, not only Hugging Face (read).
 
-Other gaps: a log entry has the time and destination but not the process or reason, only the last 50 are kept, and
-they are lost on restart (read). The model-download window has no time limit and opening it is not recorded (read).
-
-**Plan:** close the three bypasses and complete the log first (see the roadmap, Phase 0.5). Then treat the Python guard as the
-inner layer, with an operating-system rule as the outer one, because Python code can always undo a Python patch.
+**Remaining:** this guard is the inner layer. Code inside the process can undo it, and compiled code can go around it. Only
+an operating-system rule closes that (decision 3 in the roadmap).
 
 ### 2. Exfiltration through child processes
 
 | Process | State today | Found |
 |---|---|---|
-| Any child of the server | **Connects freely** | tested |
+| A program the server did not plan to start | Refused and logged (Phase 0: connected freely) | tested |
 | Ollama desktop app | **Held a connection to 185.199.110.133:443 (GitHub) while idle.** Its log shows an hourly update check | tested |
-| `ollama pull` from the Model hub | Downloads outside the guard, with no log entry | read |
-| `docker run` | Pulls a missing image from the internet by itself | read |
+| `ollama pull` from the Model hub | Downloads outside the guard. The start is now logged with the model name | tested |
+| `docker run` | No longer downloads a missing image (`--pull never`); containers have no network | tested |
 
-**Plan:** one launcher function for child processes. It applies the operating-system isolation, checks that it works
-with a probe connection, and refuses to start the child if the probe gets out. Run the model runtime without its desktop app.
+Only `egress.run` starts programs, and only the Docker sandbox and the host's Ollama commands use it. The programs it
+starts are **not** isolated yet, so rule 2 is only partly met.
+
+**Plan:** make `egress.run` apply the operating-system isolation, check that it works
+with a probe connection, and refuse to start the child if the probe gets out. Run the model runtime without its desktop app.
 
 ### 3. Exfiltration through search queries (Phase 5)
 
@@ -90,25 +96,21 @@ administrator, a stop when the hash changes, and schema checks on arguments and 
 
 ### 6. Sandbox escape
 
-Docker runs have no network, 256 MB of memory, one CPU, 64 processes and `no-new-privileges`. Gaps (all read;
-Docker was not running during this review):
+Docker runs have no network, 256 MB of memory, one CPU, 64 processes and `no-new-privileges`. A container that
+times out is removed, and the next run works (tested with Docker 28.4). Gaps (read):
 
 - The container runs as root with default capabilities and a writable root file system.
-- On timeout only the `docker` command is stopped. The container can keep running, and the next run in the same
-  server process then fails, because the container name is reused.
 - Output size is not limited.
 - Image tags are not pinned to a digest.
 
-**Plan:** drop all capabilities, use a non-root user, a read-only root, an output limit, a unique name with a forced
-kill, and pinned digests. Pyodide runs only in the browser (Phase 4), never in the server, Node or Deno process.
+**Plan:** drop all capabilities, use a non-root user, a read-only root, an output limit and pinned
+digests. Pyodide runs only in the browser (Phase 4), never in the server, Node or Deno process.
 
 ### 7. One user reading another user's data
 
 Retrieval filters by owner and returns nothing when the owner is missing. The baseline tests this directly.
 Gaps:
 
-- `GET /privacy` answers without a sign-in, although its description says "anyone signed in". It shows the model names and the
-  blocked destinations (tested).
 - Retention deletes old chats and files but **not their indexed text or their job records**, which hold the prompts and
   answers. The job records were tested; the indexed text, which stays searchable, was read.
 - Behind Tailscale Funnel every visitor appears as 127.0.0.1, so the limit on wrong invite and pairing codes is

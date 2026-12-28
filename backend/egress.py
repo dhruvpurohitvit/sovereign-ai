@@ -11,29 +11,42 @@ not affected. Only connections the server itself starts are checked.
 
 The single exception is the host's Model hub: downloading model weights from
 Hugging Face is an owner action, and the code that does it opens an explicit
-`allowed(...)` window on its own thread. Nothing else, including any library
-that tries to send telemetry, gets out.
+`allowed(...)` window on its own thread, which closes by itself. Every refusal
+and every window is written to storage/egress.jsonl.
+
+This is the inner layer. It covers Python code, and it stops this process from
+starting programs other than its own. It cannot see compiled libraries that open
+connections themselves, or what an approved program (docker, ollama) does. Those
+need a rule in the operating system: see docs/THREAT_MODEL.md.
 
     SOVEREIGN_OFFLINE_GUARD=0   turn the firewall off (not recommended)
 """
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
+import json
 import os
+import platform
 import socket
+import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import urlparse
 
 _local = threading.local()
 _lock = threading.Lock()
 _installed = False
-_originals: dict = {}
+_hooked = False
 _blocked: list[dict] = []
+_blocked_count = 0
 _allowed_hosts: set[str] = {"localhost", "localhost.localdomain", "ip6-localhost", ""}
 MAX_BLOCKED_LOG = 50
+MAX_LOG_BYTES = 5_000_000  # then it becomes egress.jsonl.1, replacing the older one
 
 
 def _host_of(url: str | None) -> str | None:
@@ -76,57 +89,195 @@ def _host_allowed(host) -> bool:
 
 
 def _window_open() -> str | None:
-    return getattr(_local, "reason", None)
+    reason, deadline = getattr(_local, "window", (None, 0.0))
+    return reason if time.monotonic() < deadline else None
 
 
-def _record(target: str) -> None:
-    entry = {"target": target, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "thread": threading.current_thread().name}
+def _log_path() -> Path:
+    database = os.environ.get("SOVEREIGN_DB_PATH")
+    folder = Path(database).parent if database else Path(__file__).resolve().parent.parent / "storage"
+    return folder / "egress.jsonl"
+
+
+def _record(action: str, target: str, reason: str) -> None:
+    """Append one line to storage/egress.jsonl, so the history survives a restart."""
+    global _blocked_count
+    entry = {
+        "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "action": action,
+        "process": f"{os.path.basename(sys.executable)} ({os.getpid()})",
+        "thread": threading.current_thread().name,
+        "target": target,
+        "reason": reason,
+    }
     with _lock:
-        _blocked.append(entry)
-        del _blocked[:-MAX_BLOCKED_LOG]
+        if action == "blocked":
+            _blocked_count += 1
+            _blocked.append(entry)
+            del _blocked[:-MAX_BLOCKED_LOG]
+        try:
+            path = _log_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() and path.stat().st_size > MAX_LOG_BYTES:
+                path.replace(path.with_suffix(".jsonl.1"))
+            with path.open("a", encoding="utf-8") as file:
+                file.write(json.dumps(entry) + "\n")
+        except OSError as error:  # a full disk must not turn a refusal into a pass
+            print(f"Outbound firewall: could not write its log: {error}", file=sys.stderr)
     try:
         from backend.logger import get_logger
 
-        get_logger("egress").warning(f"Blocked an outbound connection to {target}")
+        get_logger("egress").warning(f"Outbound firewall: {action}: {target} ({reason})")
     except Exception:
         pass
+
+
+def _load_log() -> None:
+    """Read back what earlier runs refused."""
+    global _blocked_count
+    found = []
+    for path in (_log_path().with_suffix(".jsonl.1"), _log_path()):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:  # half a line after a power cut
+                continue
+            if entry.get("action") == "blocked":
+                found.append(entry)
+    _blocked_count = len(found)
+    _blocked[:] = found[-MAX_BLOCKED_LOG:]
 
 
 class OutboundBlocked(ConnectionRefusedError):
     pass
 
 
-def _refuse(target: str):
-    _record(target)
-    return OutboundBlocked(
-        f"Sovereign blocked an outbound connection to {target}: "
-        "this server only talks to models on this computer."
+class ProcessBlocked(PermissionError):
+    pass
+
+
+def _permitted(host, target: str, what: str) -> bool:
+    if _host_allowed(host):
+        return True
+    window = _window_open()
+    if window:
+        _record("allowed", target, f"{what} during: {window}")
+        return True
+    _record("blocked", target, f"{what} to an address outside this computer and the private network")
+    return False
+
+
+def _text(host) -> str:
+    return host.decode("ascii", "replace") if isinstance(host, (bytes, bytearray)) else str(host)
+
+
+def _check_address(sock, address) -> None:
+    if sock.family not in (socket.AF_INET, socket.AF_INET6) or not address:
+        return
+    target = f"{_text(address[0])}:{address[1]}"
+    if not _permitted(address[0], target, "connection" if sock.type == socket.SOCK_STREAM else "datagram"):
+        raise OutboundBlocked(
+            f"Sovereign blocked an outbound connection to {target}: "
+            "this server only talks to models on this computer."
+        )
+
+
+def _check_lookup(host, *_) -> None:
+    # Refusing the lookup itself keeps hostnames from leaking through DNS too.
+    if isinstance(host, tuple):  # getnameinfo passes a whole address
+        host = host[0]
+    if not _permitted(host, _text(host), "name lookup"):
+        raise socket.gaierror(socket.EAI_NONAME, f"Sovereign blocked a name lookup for {_text(host)}")
+
+
+def _check_process(program, *details) -> None:
+    if getattr(_local, "starting_child", False):
+        return
+    # subprocess.Popen passes (executable, args). The arguments can hold private text, so log only the program.
+    command = program or (details[0] if details else "")
+    if isinstance(command, (list, tuple)):
+        command = command[0] if command else ""
+    command = os.fsdecode(command) if isinstance(command, (bytes, os.PathLike)) else str(command)
+    name = command.split('"')[1] if command.startswith('"') else command.split(" ")[0]
+    _record("blocked", name or "unknown program", "child process not started by Sovereign's own launcher")
+    raise ProcessBlocked(
+        f"Sovereign did not start {name!r}: a child process has its own network access, "
+        "so only backend.egress.run may start one."
     )
 
 
-def _check_address(family, address) -> None:
-    if family not in (socket.AF_INET, socket.AF_INET6) or _window_open():
-        return
-    host = address[0] if isinstance(address, tuple) and address else None
-    if not _host_allowed(host):
-        raise _refuse(f"{host}:{address[1] if len(address) > 1 else ''}")
+# Python reports these calls itself, from C, before they happen. Unlike replacing
+# socket.socket.connect, this cannot be avoided by using another class or function.
+_CHECKS = {
+    "socket.connect": _check_address,  # also connect_ex
+    "socket.sendto": _check_address,
+    "socket.sendmsg": _check_address,
+    "socket.getaddrinfo": _check_lookup,
+    "socket.gethostbyname": _check_lookup,  # also gethostbyname_ex
+    "socket.gethostbyaddr": _check_lookup,
+    "socket.getnameinfo": _check_lookup,
+    "subprocess.Popen": _check_process,
+    "os.system": _check_process,
+    "os.exec": _check_process,
+    "os.posix_spawn": _check_process,
+    "os.spawn": lambda mode, path, *_: _check_process(path),
+    "os.startfile": _check_process,
+    "_winapi.CreateProcess": _check_process,  # multiprocessing on Windows
+}
 
 
-def _guarded_connect(self, address):
-    _check_address(self.family, address)
-    return _originals["connect"](self, address)
+def _audit_hook(event, args) -> None:
+    check = _CHECKS.get(event)
+    if check and _installed:
+        check(*args)
 
 
-def _guarded_connect_ex(self, address):
-    _check_address(self.family, address)
-    return _originals["connect_ex"](self, address)
+def _guard_the_calls_python_does_not_report() -> None:
+    """asyncio on Windows and multiprocessing on Linux go straight to C without an audit event."""
+
+    def guard(owner, name, check):
+        original = getattr(owner, name)
+
+        def guarded(*args, **kwargs):
+            if _installed:
+                check(*args, **kwargs)
+            return original(*args, **kwargs)
+
+        setattr(owner, name, guarded)
+
+    if sys.platform == "win32":
+        from asyncio.windows_events import IocpProactor
+
+        guard(IocpProactor, "connect", lambda self, conn, address: _check_address(conn, address))
+        guard(IocpProactor, "sendto", lambda self, conn, buf, flags=0, addr=None: _check_address(conn, addr))
+    else:
+        from multiprocessing import util
+
+        guard(util, "spawnv_passfds", lambda path, args, passfds: _check_process(path))
 
 
-def _guarded_getaddrinfo(host, *args, **kwargs):
-    # Refusing the lookup itself keeps hostnames from leaking through DNS too.
-    if not _window_open() and not _host_allowed(host):
-        raise socket.gaierror(socket.EAI_NONAME, str(_refuse(str(host))))
-    return _originals["getaddrinfo"](host, *args, **kwargs)
+def require_guarded_loop() -> None:
+    """
+    uvloop connects from C, where no Python check can see it. ChromaDB installs
+    it on Linux and uvicorn then prefers it, so refuse to run on it at all.
+    """
+    if not isinstance(asyncio.get_running_loop(), asyncio.BaseEventLoop):
+        raise RuntimeError(
+            "The outbound firewall cannot guard this event loop. Start the server with: uvicorn --loop asyncio"
+        )
+
+
+def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run for the few programs Sovereign itself starts (docker, ollama). All others are refused."""
+    _local.starting_child = True
+    try:
+        return subprocess.run(command, **kwargs)
+    finally:
+        _local.starting_child = False
 
 
 def enabled_by_config() -> bool:
@@ -135,19 +286,19 @@ def enabled_by_config() -> bool:
 
 def install() -> bool:
     """Turn the firewall on for this process. Safe to call more than once."""
-    global _installed
+    global _installed, _hooked
     with _lock:
         if _installed:
             return True
         if not enabled_by_config():
             return False
         _allowed_hosts.update(_configured_hosts())
-        _originals["connect"] = socket.socket.connect
-        _originals["connect_ex"] = socket.socket.connect_ex
-        _originals["getaddrinfo"] = socket.getaddrinfo
-        socket.socket.connect = _guarded_connect
-        socket.socket.connect_ex = _guarded_connect_ex
-        socket.getaddrinfo = _guarded_getaddrinfo
+        platform.platform()  # runs "cmd /c ver" on Windows, then remembers the answer: no false alarm later
+        _load_log()
+        if not _hooked:  # an audit hook can never be removed, so add it once and switch it with _installed
+            sys.addaudithook(_audit_hook)
+            _guard_the_calls_python_does_not_report()
+            _hooked = True
         _installed = True
     # Ask libraries that phone home to stay quiet as well (belt and braces).
     for name, value in {
@@ -165,13 +316,7 @@ def install() -> bool:
 
 def uninstall() -> None:
     global _installed
-    with _lock:
-        if not _installed:
-            return
-        socket.socket.connect = _originals["connect"]
-        socket.socket.connect_ex = _originals["connect_ex"]
-        socket.getaddrinfo = _originals["getaddrinfo"]
-        _installed = False
+    _installed = False
 
 
 def is_installed() -> bool:
@@ -179,22 +324,27 @@ def is_installed() -> bool:
 
 
 @contextmanager
-def allowed(reason: str):
-    """Let the current thread reach the internet while the block runs (owner actions only)."""
-    previous = getattr(_local, "reason", None)
-    _local.reason = reason
+def allowed(reason: str, seconds: float = 60):
+    """
+    Let the current thread open connections to the internet (owner actions only).
+    It ends with the block or after `seconds`, whichever comes first. A transfer
+    that is already running may finish.
+    """
+    previous = getattr(_local, "window", (None, 0.0))
+    _record("window opened", "internet", reason)
+    _local.window = (reason, time.monotonic() + seconds)
     try:
         yield
     finally:
-        _local.reason = previous
+        _local.window = previous
 
 
 def status() -> dict:
     with _lock:
-        blocked = list(_blocked)
+        blocked, count = _blocked[-10:], _blocked_count
     return {
         "firewall_on": _installed,
         "allowed_destinations": "this computer and your private network only",
-        "blocked_attempts": len(blocked),
-        "recent_blocked": blocked[-10:],
+        "blocked_attempts": count,
+        "recent_blocked": blocked,
     }

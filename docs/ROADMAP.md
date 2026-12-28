@@ -5,8 +5,8 @@ computer, several agents at once on one shared model, Python without Docker, and
 
 | Phase | Result | Status |
 |---|---|---|
-| 0 | Plan, threat model, evaluation sets, baselines | **Ready for review** |
-| 0.5 | Close the firewall bypasses found in Phase 0 (proposed) | Waiting for a decision |
+| 0 | Plan, threat model, evaluation sets, baselines | Done |
+| 0.5 | Close the firewall bypasses found in Phase 0 | **Ready for review** |
 | 1 | Clean-room refactor, same behaviour | Not started |
 | 2 | Models chosen by measuring the hardware | Not started |
 | 3 | Lightweight concurrent agents | Not started |
@@ -79,13 +79,24 @@ The app has no tool calling yet, so this measures the model with the tools plann
 6. One existing test, `test_tier_is_picked_from_gpu_memory[None-small]`, fails on any computer with an NVIDIA GPU of 7.5 GB or
    more, because it expects none. The other 91 tests pass.
 
+### After Phase 0.5
+
+One pass of each set on 29 December 2026, same computer and models. Search scores are identical (recall@3 0.775), expected
+facts 77.5%, unanswerable refused 9 of 10, faithfulness 86.8%, first token p50 0.80 s and p95 1.31 s, total p50 2.5 s and
+p95 7.3 s, tool calls 30 of 30. One pass is less certain than the baseline's three. The slowest first tokens were slower
+than before (1.04 s). Docker Desktop was closing during this run, and one pass cannot settle the cause. The 6 blocked attempts in that file were Python running
+`cmd /c ver` to read the Windows version, which no longer happens.
+
 ## Phases and acceptance criteria
 
-### Phase 0.5: firewall fixes (proposed)
+### Phase 0.5: firewall fixes
 - The asyncio, UDP and `gethostbyname` bypasses are refused and logged, with a test for each on Windows and Linux.
 - Every refusal is saved with time, process, destination and reason, and survives a restart.
 - The model-download window closes by itself and its opening is recorded.
 - `GET /privacy` needs a sign-in. A container that times out is really stopped.
+- Added during the work: uvloop on Linux is refused, unapproved child processes do not start, and no connection to the Model
+  hub is kept after its window closes.
+- **Not covered:** compiled libraries and approved programs (Docker, Ollama). They need decision 3 below.
 
 ### Phase 1: clean-room refactor
 - `backend/agent/` has `state`, `intent`, `artifacts`, `generation`, `execution`, `persistence` and `graph` modules, and
@@ -144,7 +155,7 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| 1 | Firewall bypasses | Fix now as Phase 0.5, or wait for a later phase | **Fix now.** The README says the server cannot reach the internet, and today that is not true |
+| 1 | Firewall bypasses | Fix now as Phase 0.5, or wait for a later phase | Decided: fixed in Phase 0.5 |
 | 2 | Older folder `C:\AI\sovereign-ai` with 7 commits that were never pushed, plus uncommitted changes | Bring all of it, choose parts, or leave it | **Choose parts.** Bring the sandbox-timeout fix, document and memory work. Leave the web search out: it sends queries to Tavily or Brave from the server process, which breaks the Phase 5 rules |
 | 3 | Isolating child processes on Windows | Windows Firewall rule per program (administrator approval once), AppContainer, or WSL/Docker | **Firewall rule per program**, on a private copy of each executable, checked by a probe before every start. On Linux, a network namespace |
 | 4 | Private network access | Allow all of it (today), or only this computer plus addresses the administrator lists | **Only listed addresses**, in both profiles |

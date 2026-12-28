@@ -81,6 +81,7 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
+    "/privacy",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
@@ -202,6 +203,8 @@ jobs = JobQueue(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     firewall = egress.install()
+    if firewall:
+        egress.require_guarded_loop()
     log.info(f"Outbound firewall: {'on' if firewall else 'OFF (SOVEREIGN_OFFLINE_GUARD=0)'}")
     jobs.start()
     log.info(f"Model tier: {model_config.summary()}")
@@ -532,9 +535,12 @@ def my_access(request: Request):
 def privacy_status(request: Request):
     """
     What happens to a message, in plain words, with live proof: the outbound
-    firewall's state and anything it has blocked. Anyone signed in may look.
+    firewall's state and how much it has blocked. Anyone signed in may look;
+    only the host sees the destinations.
     """
     info = egress.status()
+    if request.state.user["role"] != "owner":
+        info.pop("recent_blocked")
     models = model_config.role_models()
     return {
         **info,
@@ -543,8 +549,8 @@ def privacy_status(request: Request):
         "cloud_ai_services_used": [],
         "statement": (
             "Your message travels encrypted to the host's laptop, is answered by a model on that laptop, "
-            "and the answer travels back. No cloud AI service is involved, and the server cannot open "
-            "connections to the internet: an outbound firewall in Sovereign blocks it."
+            "and the answer travels back. No cloud AI service is involved, and an outbound firewall in "
+            "Sovereign refuses connections to the internet, except while the host downloads a model."
             if info["firewall_on"] else
             "Answers come from models on the host's laptop. The host has turned the outbound firewall off."
         ),
@@ -1022,9 +1028,11 @@ def list_downloaded_models():
 @app.post("/models/pull")
 def pull_model(model_name: str = Form(...)):
     try:
-        result = subprocess.run(
-            [OLLAMA_COMMAND, "pull", model_name], capture_output=True, text=True, timeout=900, check=False
-        )
+        with egress.allowed(f"Model pull by Ollama (host): {model_name}"):  # on the record
+            result = egress.run(
+                [OLLAMA_COMMAND, "pull", model_name], capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=900, check=False,
+            )
     except (FileNotFoundError, subprocess.TimeoutExpired) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     if result.returncode != 0:
@@ -1045,7 +1053,7 @@ def load_downloaded_model(filename: str = Form(...)):
     try:
         with open(modelfile_path, "w", encoding="utf-8") as modelfile:
             modelfile.write(f"FROM ./{safe_filename}\n")
-        result = subprocess.run(
+        result = egress.run(
             [OLLAMA_COMMAND, "create", model_tag, "-f", os.path.basename(modelfile_path)],
             capture_output=True, text=True, cwd=downloaded_dir, timeout=180, check=False,
         )
