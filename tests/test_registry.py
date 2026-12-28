@@ -103,6 +103,7 @@ def nested(levels):
     (closed(a={"$ref": "https://example.org/schema.json"}), "ref"),
     (closed(a={"$ref": "file:///C:/secret.json"}), "ref"),
     (closed(a={"$ref": "other.json#/a"}), "ref"),
+    (closed(a={"$ref": "#/properties/b"}), "ref"),  # chained local references take exponential time
     (closed(a={"$dynamicRef": "#node"}), "dynamicRef"),
     (closed(a={"description": "x" * registry_module.MAX_SCHEMA_CHARS}), "longer"),
     (nested(registry_module.MAX_SCHEMA_DEPTH + 1), "deeper"),
@@ -116,9 +117,8 @@ def test_unsafe_schemas_are_refused(tools, schema, message):
 
 def test_safe_schemas_are_accepted(tools):
     add(tools, name="deep", parameters=nested(registry_module.MAX_SCHEMA_DEPTH))
-    # An argument may be called "pattern", and a local reference works.
-    local = {**closed(pattern={"$ref": "#/$defs/short"}), "$defs": {"short": {"type": "string", "maxLength": 5}}}
-    add(tools, name="find", parameters=local)
+    # An argument may be called "pattern".
+    add(tools, name="find", parameters=closed(pattern={"type": "string", "maxLength": 5}))
     allow(tools, tool="find")
     assert tools.call("find", {"pattern": "*.pdf"}, ASHA).ok
     assert not tools.call("find", {"pattern": "*.pdf.exe"}, ASHA).ok

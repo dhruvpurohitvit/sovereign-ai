@@ -63,9 +63,9 @@ def validate(value: Any, schema: Mapping[str, Any]) -> None:
 
 def _refuse_unsafe_schema(schema: Any) -> None:
     """
-    Raise SchemaInvalid for a schema that is too big or deep, uses regular expressions, or refers outside itself.
+    Raise SchemaInvalid for a schema that is too big or deep, uses regular expressions, or uses references.
 
-    Looks at every key wherever it stands, also in places that are not schemas, because a "$ref" can point there.
+    Looks at every key wherever it stands, also in places that are not schemas.
     """
     try:
         size = len(json.dumps(schema))
@@ -86,8 +86,9 @@ def _refuse_unsafe_schema(schema: Any) -> None:
             if "patternProperties" in node or isinstance(node.get("pattern"), str):
                 raise SchemaInvalid("The schema uses a regular expression, which is not allowed.")
             for key in ("$ref", "$dynamicRef"):
-                if key in node and not (isinstance(node[key], str) and node[key].startswith("#/")):
-                    raise SchemaInvalid(f"The schema has a {key} that does not start with #/.")
+                # A chain of local references makes a tiny schema take exponential time, and no tool needs one.
+                if key in node:
+                    raise SchemaInvalid(f"The schema uses {key}, which is not allowed.")
             node = node.values()
         todo.extend((child, depth + 1) for child in node)
 
