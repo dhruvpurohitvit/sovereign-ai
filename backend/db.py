@@ -114,7 +114,12 @@ def _first_schema(connection: sqlite3.Connection) -> None:
         connection.execute(f"CREATE INDEX IF NOT EXISTS {table}_session_id ON {table}(session_id)")
 
 
-MIGRATIONS = (_first_schema,)
+def _retention_days(connection: sqlite3.Connection) -> None:
+    """For backend/retention.py. A kind without a row is kept for ever."""
+    connection.execute("CREATE TABLE retention (kind TEXT PRIMARY KEY, days INTEGER NOT NULL CHECK (days >= 1))")
+
+
+MIGRATIONS = (_first_schema, _retention_days)
 
 
 # ----------------------------------------------------------------- database
