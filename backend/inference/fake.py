@@ -84,7 +84,9 @@ class FakeBackend:
     def _next_answer(self, request: InferenceRequest) -> Answer:
         """An exception is returned, not raised, so that generate() has one place that fails."""
         if self._script is None:
-            return ValueError("FakeBackend needs a script to answer a request with a schema") if request.schema else "ok"
+            if request.schema:
+                return ValueError("FakeBackend needs a script to answer a request with a schema")
+            return "ok"
         try:
             return next(self._script)
         except StopIteration:
