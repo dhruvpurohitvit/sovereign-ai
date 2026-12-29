@@ -127,12 +127,16 @@ def run_agent(
     registry: Any,
     context: ToolContext,
     clock: Callable[[], float] = time.monotonic,
+    on_refusal: Callable[[str, str], None] = lambda tool, reason: None,
 ) -> AgentResult:
     """
     Runs one agent until it answers or reaches a limit. Blocks, so call it from a worker thread.
 
     max_seconds counts the time the model and the tools really run, not the time spent waiting for a free slot.
     A tool that has started is not interrupted; its own limits apply.
+
+    on_refusal(tool, reason) hears of a tool the model asked for but may not use, which registry.call() never sees.
+    The tool is "" when there is none with that name.
     """
     given = list(segments)
     found: list[ContextSegment] = []
@@ -192,6 +196,7 @@ def run_agent(
                     known = action["tool"] in refused
                     reason = refused[action["tool"]] if known else "There is no tool with that name."
                     audit_refusal(now, action["tool"] if known else "", reason if known else "unknown tool")
+                    on_refusal(action["tool"] if known else "", reason)
                     raise SchemaInvalid(f"that tool is not available. {reason}")
                 break
             except SchemaInvalid as error:

@@ -1,6 +1,8 @@
+import ToolsPicker from "../agents/ToolsPicker";
+
 // The message box with its attachment, "think deeply" and cancel controls.
 export default function Composer(props) {
-  const { prompt, setPrompt, file, setFile, settings, setSettings, access, busy, queued, onSend, onCancel } = props;
+  const { prompt, setPrompt, file, setFile, settings, setSettings, access, busy, canCancel, onSend, onCancel } = props;
   const pickFile = (e) => setFile(e.target.files?.[0] || null);
 
   function sendOnEnter(e) {
@@ -58,7 +60,8 @@ export default function Composer(props) {
           />
           🧠 Think deeply
         </label>
-        {queued && (
+        <ToolsPicker value={props.agent} onChange={props.setAgent} />
+        {canCancel && (
           <button type="button" className="text-button" onClick={onCancel}>
             Cancel request
           </button>

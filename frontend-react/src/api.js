@@ -106,7 +106,7 @@ export const api = {
 
   // GPU job queue. submitJob returns at once; followJob streams each step
   // (server-sent events) and resumes from the last step after a reconnect.
-  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, file }) =>
+  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, agent, file }) =>
     request("/jobs", {
       method: "POST",
       body: formData({
@@ -117,6 +117,7 @@ export const api = {
         num_ctx: numCtx,
         system_prompt: systemPrompt,
         think: think ? "true" : "false",
+        agent: agent || undefined,
         file,
       }),
     }),

@@ -20,9 +20,10 @@ from backend.db import db
 from backend.mcp import bridge
 from backend.mcp.client import McpError
 from backend.mcp.servers import Servers, Tool
+from backend.tools.chat_tools import CHAT_TOOLS
 from backend.tools.data_query import DESCRIBE_TABLE, QUERY_TABLE
 from backend.tools.registry import Registry
-from backend.websearch import settings
+from backend.websearch import flow, settings
 
 _servers: Servers | None = None
 _servers_lock = threading.Lock()
@@ -43,8 +44,9 @@ def current_registry() -> Registry:
 
 def _build() -> tuple[Registry, dict[str, str]]:
     registry = Registry()
-    for spec in (DESCRIBE_TABLE, QUERY_TABLE):
+    for spec in (*CHAT_TOOLS, DESCRIBE_TABLE, QUERY_TABLE):
         registry.register(spec)
+    flow.register_tool(registry)
     return registry, bridge.register_tools(registry, servers())
 
 
