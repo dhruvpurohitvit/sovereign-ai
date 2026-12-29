@@ -121,7 +121,7 @@ register it as `backend/tools/chat_tools.py` does, and test it: without a grant 
 
 **Rules for a change.** One branch, a test for each new decision, all tests green on Windows and Linux, documents updated, and a person merges.
 
-The list of web addresses is in the [README](REFERENCE.md#api). With `SOVEREIGN_EXPOSE_DOCS=true` the server shows them at `/docs`.
+The list of web addresses is in the [reference page](REFERENCE.md#api). With `SOVEREIGN_EXPOSE_DOCS=true` the server shows them at `/docs`.
 
 ## Decisions and why
 

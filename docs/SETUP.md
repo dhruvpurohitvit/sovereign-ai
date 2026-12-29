@@ -85,7 +85,7 @@ Neither is needed. Install Docker Desktop or PostgreSQL yourself, then open **Se
 | `python sovereign.py basic` | All data back into SQLite |
 | `python sovereign.py code <folder> --agent <program>` | The coding agent, see [CODING_AGENT.md](CODING_AGENT.md) |
 
-All settings are listed in the [README](REFERENCE.md#configuration).
+All settings are listed in the [reference page](REFERENCE.md#configuration).
 
 ## When something does not work
 
