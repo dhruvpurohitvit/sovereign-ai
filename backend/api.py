@@ -50,6 +50,7 @@ from backend.jobs import JobQueue, default_workers
 from backend.logger import log
 from backend.model_manager import model_manager
 from backend.network_sentry import check_airgap_status
+from backend.routes_sandbox import router as sandbox_router
 from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -81,7 +82,7 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
-    "/privacy",
+    "/privacy", "/sandbox",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
@@ -1178,6 +1179,8 @@ def download_file(request: Request, session_id: str, file_name: str):
 # every API route above takes priority. Unknown paths fall back to index.html
 # so client-side navigation and the /#pair=... link work.
 # ----------------------------------------------------------------------------
+
+app.include_router(sandbox_router)
 
 if WEB_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
