@@ -344,6 +344,26 @@ def test_keys_are_found_by_code_and_an_invented_number_is_not_passed_on(screen):
     assert screen.done == [("One", None), ("Two", None)] and "Display is 10" in output and "42" not in output
 
 
+def test_an_app_that_was_started_twice_is_used_in_front(screen, monkeypatch):
+    # With both copies there were two buttons called "One", and the model then took "Open Navigation".
+    screen.windows.insert(1, Window(3, 9, NOTES, "My notes"))
+    both = [control("button", "One", press=True), replace(control("button", "One", press=True), pid=9)]
+    monkeypatch.setattr(desktop_windows, "read", lambda of: [one for one in both if one.pid in {window.pid for window in of}])
+    pressed = []
+    monkeypatch.setattr(desktop_windows, "operate", lambda one, text: pressed.append((one.name, one.pid)) or True)
+    _, job = working(screen, steps=[{**PRESS, "target": "1"}])
+    decide(screen, question(screen), True)
+    finish(job)
+    assert pressed == [("One", 7)]
+
+
+def test_a_missing_key_is_not_replaced_by_another_button(screen, monkeypatch):
+    monkeypatch.setattr(desktop, "LOADING_SECONDS", 0)
+    screen.controls = [control("button", "Open Navigation", press=True)]
+    _, job = working(screen, {"id": 0}, steps=[{**PRESS, "target": "1"}])
+    assert "has no “1”" in finish(job)["result"]["final_output"] and screen.done == []
+
+
 # ------------------------------------------------- what changes in the meantime
 
 @pytest.mark.parametrize("change", ["stop", "grant", "app", "web", "profile"])

@@ -5,7 +5,7 @@
 | Order | What | Why here | Needs from the owner |
 |---|---|---|---|
 | 1 | **Coding agent of our own** | The hard part, the safe adapter, exists already | Nothing |
-| 2 | **Professional look** | Everyone sees it first | One choice between two or three designs |
+| 2 | **Professional look** | Everyone sees it first | A look at step 1 |
 | 3 | **Web search** | Set aside for later by the owner | Choice of the search provider |
 | 4 | **Measurements** | Need the laptop to be idle | An hour without using the laptop |
 
@@ -20,12 +20,7 @@ The adapter (`backend/coder.py`) already copies the project, shows every changed
 
 ## 2. A professional look
 
-- **First** two or three designs of the main screen as pictures. The owner chooses one before any code changes.
-- A calm, neutral style with one accent colour instead of the green glow. Plain words, real icons, no emoji.
-- **Navigation on the left** in groups: Work (chats, projects), Models, Tools, People, Settings. Today up to eleven names stand in one row.
-- One set of buttons, cards, tables and messages for every page. Light and dark.
-- Small movements only where they explain something, and none when the system asks for less motion.
-- **Done when** each page works at phone and desktop width, with the keyboard, and with enough contrast.
+Light Indian colours, a 24-spoke wheel that follows the cursor, navigation on the left, and no neon: see [the design plan](DESIGN_PLAN.md).
 
 ## 3. Web search, later
 
