@@ -143,7 +143,8 @@ runs in CI on Linux. A fault in Docker or the system kernel would still get out.
 
 **Python in the browser** runs in a worker inside a sandboxed frame without an address of its own. A breach stops it, is logged, and blocks
 the next run until the user allows it. The attacks run in a real Chrome in CI. The report of a breach comes from the user's own browser, so
-someone who controls that browser can hide it, but reaches only what they could reach anyway.
+someone who controls that browser can hide it, but reaches only what they could reach anyway. numpy and pandas come with the app: each file is
+compared with a fixed SHA-256 before it enters the frame, and code cannot fetch other packages (tested).
 
 ### 7. One user reading another user's data
 

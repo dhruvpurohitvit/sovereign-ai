@@ -3,7 +3,7 @@
 // Each run gets a new hidden frame (public/sandbox.html) with an opaque origin and a policy that allows no
 // connection. The frame starts one worker for the run. This page downloads Pyodide, because the frame cannot.
 // Everything that comes back is untrusted text: show it as text, never as HTML.
-import { FILES } from "./manifest.js";
+import { FILES, PACKAGES } from "./manifest.js";
 
 const MIB = 1024 * 1024;
 const LOAD_MS = 60_000;
@@ -40,13 +40,14 @@ export async function runPython(code, { files = {}, timeoutMs = 10_000, onOutput
   if (problem) return refuse("input", problem);
   running = true;
   try {
+    const packages = packagesFor(code);
     let assets;
     try {
-      assets = await loadAssets();
+      assets = await loadAssets(packages);
     } catch (error) {
       return refuse("unavailable", `The Python files are missing or changed: ${error.message}`);
     }
-    const result = await runInFrame({ code, files, assets, timeoutMs, onOutput });
+    const result = await runInFrame({ code, files, assets, packages, timeoutMs, onOutput });
     if (BREACHES.has(result.reason)) tripped = result.reason;
     return result;
   } finally {
@@ -66,8 +67,16 @@ function inputProblem(code, files, timeoutMs) {
   return size > MAX_FILES ? "The files are too large." : "";
 }
 
-async function loadAssets() {
-  const entries = Object.entries(FILES).map(async ([name, integrity]) => {
+/** The packages whose name appears in the code, with everything they need. A name in a comment only costs time. */
+function packagesFor(code) {
+  const found = new Set(Object.keys(PACKAGES).filter((name) => new RegExp(`\\b${name}\\b`).test(code)));
+  for (const name of found) PACKAGES[name].needs.forEach((other) => found.add(other)); // also visits what it adds
+  return [...found];
+}
+
+async function loadAssets(packages) {
+  const wheels = packages.map((name) => [PACKAGES[name].file, PACKAGES[name].integrity]);
+  const entries = [...Object.entries(FILES), ...wheels].map(async ([name, integrity]) => {
     const response = await fetch(`/pyodide/${name}`, { integrity, credentials: "omit", redirect: "error" });
     if (!response.ok) throw new Error(`${name} (${response.status})`);
     return [name, await response.arrayBuffer()];
@@ -93,7 +102,7 @@ function isMessage(data) {
   }
 }
 
-function runInFrame({ code, files, assets, timeoutMs, onOutput }) {
+function runInFrame({ code, files, assets, packages, timeoutMs, onOutput }) {
   return new Promise((resolve) => {
     const output = { stdout: "", stderr: "" };
     const frame = document.createElement("iframe");
@@ -140,7 +149,8 @@ function runInFrame({ code, files, assets, timeoutMs, onOutput }) {
       loaded = true;
       // An opaque origin cannot be named, so "*" is the only possible target.
       frame.contentWindow.postMessage(
-        { code, files, assets, maxOutput: MAX_OUTPUT, maxMemory: MAX_MEMORY }, "*", Object.values(assets));
+        { code, files, assets, packages: packages.map((name) => ({ name, ...PACKAGES[name] })), maxOutput: MAX_OUTPUT, maxMemory: MAX_MEMORY },
+        "*", Object.values(assets));
     });
     frame.src = "/sandbox.html";
     document.body.append(frame);

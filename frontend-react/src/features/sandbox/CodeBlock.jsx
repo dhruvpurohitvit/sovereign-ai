@@ -61,7 +61,7 @@ export default function CodeBlock({ code, python, sessionId }) {
             </button>
             {stopped && <button type="button" className="text-button" onClick={allow}>Allow again</button>}
             <small className="muted">
-              Runs on this device without network access. Only core Python: no numpy, pandas or other packages, no input().
+              Runs on this device without network access. It has numpy and pandas, but no other packages and no input().
             </small>
           </div>
           <ErrorNotice error={error} />

@@ -15,6 +15,8 @@ def sri(data: bytes) -> str:
 def test_pyodide_files_match_the_manifest():
     manifest = (FRONTEND / "src" / "sandbox" / "manifest.js").read_text(encoding="utf-8")
     listed = dict(re.findall(r'"([\w.]+)": "(sha256-[^"]+)"', manifest))
+    listed |= dict(re.findall(r'file: "([^"]+)",\s+integrity: "(sha256-[^"]+)"', manifest))
+    assert len(listed) == 10
     folder = FRONTEND / "public" / "pyodide"
     assert listed == {f.name: sri(f.read_bytes()) for f in folder.iterdir() if f.name not in ("README.md", ".gitattributes")}
 
