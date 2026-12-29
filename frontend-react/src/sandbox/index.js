@@ -3,13 +3,14 @@
 // Each run gets a new hidden frame (public/sandbox.html) with an opaque origin and a policy that allows no
 // connection. The frame starts one worker for the run. This page downloads Pyodide, because the frame cannot.
 // Everything that comes back is untrusted text: show it as text, never as HTML.
-import { FILES } from "./manifest.js";
+import { FILES, PACKAGES } from "./manifest.js";
 
 const MIB = 1024 * 1024;
 const LOAD_MS = 60_000;
 const MAX_TIMEOUT_MS = 120_000;
 const MAX_CODE = MIB; // characters
-const MAX_FILES = 20 * MIB; // all files together
+export const MAX_FILES = 25 * MIB; // all files together
+export const FILE_NAME = /^[^/\\\0]{1,200}$/;
 const MAX_OUTPUT = 256 * 1024; // characters, stdout and stderr together
 const MAX_MEMORY = 512 * MIB; // Python's WebAssembly memory
 const MAX_DETAIL = 300;
@@ -40,13 +41,14 @@ export async function runPython(code, { files = {}, timeoutMs = 10_000, onOutput
   if (problem) return refuse("input", problem);
   running = true;
   try {
+    const packages = packagesFor(code);
     let assets;
     try {
-      assets = await loadAssets();
+      assets = await loadAssets(packages);
     } catch (error) {
       return refuse("unavailable", `The Python files are missing or changed: ${error.message}`);
     }
-    const result = await runInFrame({ code, files, assets, timeoutMs, onOutput });
+    const result = await runInFrame({ code, files, assets, packages, timeoutMs, onOutput });
     if (BREACHES.has(result.reason)) tripped = result.reason;
     return result;
   } finally {
@@ -59,15 +61,23 @@ function inputProblem(code, files, timeoutMs) {
   if (!(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) return `The time limit must be 1 to ${MAX_TIMEOUT_MS} ms.`;
   let size = 0;
   for (const [name, content] of Object.entries(files)) {
-    if (!/^[^/\\\0]{1,200}$/.test(name) || name === "." || name === "..") return "A file name is not allowed.";
+    if (!FILE_NAME.test(name) || name === "." || name === "..") return "A file name is not allowed.";
     if (typeof content !== "string" && !(content instanceof Uint8Array)) return "A file is neither text nor bytes.";
     size += content.length;
   }
   return size > MAX_FILES ? "The files are too large." : "";
 }
 
-async function loadAssets() {
-  const entries = Object.entries(FILES).map(async ([name, integrity]) => {
+/** The packages whose name appears in the code, with everything they need. A name in a comment only costs time. */
+function packagesFor(code) {
+  const found = new Set(Object.keys(PACKAGES).filter((name) => new RegExp(`\\b${name}\\b`).test(code)));
+  for (const name of found) PACKAGES[name].needs.forEach((other) => found.add(other)); // also visits what it adds
+  return [...found];
+}
+
+async function loadAssets(packages) {
+  const wheels = packages.map((name) => [PACKAGES[name].file, PACKAGES[name].integrity]);
+  const entries = [...Object.entries(FILES), ...wheels].map(async ([name, integrity]) => {
     const response = await fetch(`/pyodide/${name}`, { integrity, credentials: "omit", redirect: "error" });
     if (!response.ok) throw new Error(`${name} (${response.status})`);
     return [name, await response.arrayBuffer()];
@@ -93,7 +103,7 @@ function isMessage(data) {
   }
 }
 
-function runInFrame({ code, files, assets, timeoutMs, onOutput }) {
+function runInFrame({ code, files, assets, packages, timeoutMs, onOutput }) {
   return new Promise((resolve) => {
     const output = { stdout: "", stderr: "" };
     const frame = document.createElement("iframe");
@@ -140,7 +150,8 @@ function runInFrame({ code, files, assets, timeoutMs, onOutput }) {
       loaded = true;
       // An opaque origin cannot be named, so "*" is the only possible target.
       frame.contentWindow.postMessage(
-        { code, files, assets, maxOutput: MAX_OUTPUT, maxMemory: MAX_MEMORY }, "*", Object.values(assets));
+        { code, files, assets, packages: packages.map((name) => ({ name, ...PACKAGES[name] })), maxOutput: MAX_OUTPUT, maxMemory: MAX_MEMORY },
+        "*", Object.values(assets));
     });
     frame.src = "/sandbox.html";
     document.body.append(frame);

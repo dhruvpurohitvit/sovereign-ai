@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
 
-from backend.contracts import ContextSegment
+from backend.contracts import ContextSegment, PolicyDenied
 from backend.db import db
 
 ROLE = "web"
@@ -23,7 +23,8 @@ def save(session_id: str, kind: str, text: str, results: Iterable[tuple[str, Con
     """Store what one approved request brought, as {"kind", "text", "results": [{"url", "source", "text"}]}."""
     entry = {"kind": kind, "text": text, "results": [
         {"url": url, "source": segment.source, "text": segment.text} for url, segment in results]}
-    db.save_message(session_id, ROLE, json.dumps(entry))
+    if not db.save_to_existing(session_id, ROLE, json.dumps(entry)):
+        raise PolicyDenied("This chat was deleted, so what the web answered was thrown away.")
     return entry
 
 

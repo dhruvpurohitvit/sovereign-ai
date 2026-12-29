@@ -9,13 +9,16 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 0.5 | Close the firewall bypasses found in Phase 0 | **Ready for review** |
 | 0.6 | Cut Ollama off from the internet on Windows | **Ready for review** |
 | 1 | Clean-room refactor, same behaviour | **Ready for review** |
-| 2 | Models chosen by measuring the hardware | Not started |
-| 3 | Lightweight concurrent agents | Not started |
-| 4 | Sandboxed Python without Docker | Not started |
-| 5 | Optional web search | In progress: built, off until a provider and a confinement are chosen |
-| 6 | Local coding agent | Not started |
-| 7 | Voice and desktop | Not started |
-| 8 | Organisation readiness | Not started |
+| 2 | Models chosen by measuring the hardware | Code ready for review. Speeds of the presets not measured yet |
+| 3 | Lightweight concurrent agents | Built, and an option in the chat ("Use tools"). The runs with 1 to 20 agents and the comparison with llama.cpp are not done |
+| 4 | Sandboxed Python without Docker | Built and attacked in a real browser. Ready for review when CI is green |
+| 5 | Optional web search | Built, off until a provider and a confinement are chosen. No real search was made |
+| 6 | Local coding agent | Our side is built and tested with a stand-in agent. OpenCode does not fit the rules as it is: [CODING_AGENT.md](CODING_AGENT.md). No packet capture |
+| 7 | Voice and desktop | Only the tools page, MCP servers and the emergency stop. **No voice and no desktop control** |
+| 8 | Organisation readiness | Audit log, roles, retention, encrypted backup and the Privacy Proof page are built. The offline bundle was tried with stand-in packages only |
+
+"Built" means that the code and its tests exist. The acceptance criteria below decide when a phase is done. Phases 4 to 8 come
+together on the branch `integration`.
 
 One branch and one pull request per phase. [HANDOFF.md](HANDOFF.md) says where the work stands.
 
@@ -177,6 +180,8 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 | 5 | Files that match the first version | Rewrite only `agent.py`, or also the sandbox, database, search and document modules | **Also those four**, as each phase reaches them, instead of one huge Phase 1 |
 | 6 | Project licence | None today, so nobody else may legally reuse the code. Teammates wrote part of it | **Decide after the rewrite**, with your teammates' written agreement if any of their code remains |
 | 7 | Model licences | `qwen2.5:3b` and `qwen2.5-coder:3b` (suggestions in the Model hub) and `qwen2.5vl:3b` (small tier fallback) carry the Qwen Research licence. Ollama labels the last one Apache, its publisher does not | **Use only Apache or MIT models as defaults** |
+| 8 | Questions to a database in plain words, as Vanna AI does | Install Vanna, use its community copy, or extend our own "Tables" agent | **Extend our own.** Vanna was archived on 29 March 2026 and has a critical flaw on record that lets a prompt run code (CVE-2024-5826). Our agent already turns questions into read-only SQL. What Vanna adds is a memory of approved example questions and column descriptions, which can be added to it |
+| 9 | SQLite or PostgreSQL for the app's own data | Stay, switch, or support both | **Stay.** PostgreSQL is a server to install, secure and back up on each laptop. Keyword search, the read-only table queries, backup and migrations use SQLite's own features. Revisit it when many people share one installation |
 
 ## Risks already visible
 

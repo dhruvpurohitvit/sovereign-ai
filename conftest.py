@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 
 # Tests run against a throwaway database, never the real one in storage/.
@@ -36,6 +37,22 @@ def own_list_of_unverified_models(monkeypatch, tmp_path_factory):
     from backend import model_config
 
     monkeypatch.setattr(model_config, "UNVERIFIED", tmp_path_factory.mktemp("models") / "unverified.json")
+
+
+@pytest.fixture(autouse=True)
+def close_document_indexes():
+    """Chroma keeps every index open for good, and Windows allows a process only 512 open files."""
+    def systems():
+        chroma = sys.modules.get("chromadb.api.shared_system_client")
+        return chroma.SharedSystemClient._identifier_to_system if chroma else {}
+
+    before = set(systems())
+    yield
+    rag = sys.modules.get("backend.rag_engine")
+    engine = rag.rag_engine if rag else None
+    for name in set(systems()) - before:
+        if engine is None or engine.client._identifier != name:
+            systems().pop(name).stop()
 
 
 @pytest.fixture

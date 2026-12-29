@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { AccessBar } from "../../Sharing";
 import ErrorNotice from "../../components/ErrorNotice";
 import PrivacyBadge from "../status/PrivacyBadge";
+import { shownMessages } from "../agents/history";
 import WebPanel from "../web/WebPanel";
 import ArtifactList from "./ArtifactList";
 import ChatSidebar from "./ChatSidebar";
@@ -19,6 +20,7 @@ function answerFrom(result) {
     selectedModel: result.selected_model,
     generatedCode: result.generated_code,
     toolResult: result.tool_result,
+    toolSteps: result.tool_steps,
   };
 }
 
@@ -29,6 +31,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
   const [file, setFile] = useState(null);
   const [models, setModels] = useState([]);
   const [prompt, setPrompt] = useState("");
+  const [agent, setAgent] = useState(""); // tools for the next message only
   const [error, setError] = useState("");
   // Set when the server assigns a session to a message we just sent, so the
   // reload below does not wipe the message that is already on screen.
@@ -63,7 +66,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     if (!id) return;
     try {
       const [history, artifactData] = await Promise.all([api.history(id), api.artifacts(id)]);
-      setMessages((history.history || []).filter((item) => ["user", "assistant"].includes(item.role)));
+      setMessages(shownMessages(history.history || []));
       setArtifacts(artifactData.artifacts || []);
     } catch (requestError) {
       setError(requestError.message);
@@ -103,9 +106,10 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     setError("");
     setBusy(true);
     try {
-      const job = await api.submitJob({ ...settings, prompt: userPrompt, sessionId, file });
+      const job = await api.submitJob({ ...settings, prompt: userPrompt, sessionId, file, agent });
       refreshAccess?.();
       setFile(null);
+      setAgent("");
       adoptSession(job.session_id);
       followJob(job.job_id);
     } catch (requestError) {
@@ -139,7 +143,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
         <div className="mobile-only privacy-strip"><PrivacyBadge /></div>
         <AccessBar access={access} />
         <ErrorNotice error={error} />
-        <MessageList messages={messages} busy={busy} activeJob={activeJob} />
+        <MessageList messages={messages} busy={busy} activeJob={activeJob} sessionId={sessionId} />
         <WebPanel sessionId={sessionId} onSession={adoptSession} refresh={busy} />
         <Composer
           prompt={prompt}
@@ -150,7 +154,9 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
           setSettings={setSettings}
           access={access}
           busy={busy}
-          queued={activeJob?.status === "queued"}
+          canCancel={activeJob?.status === "queued" || !!activeJob?.agent}
+          agent={agent}
+          setAgent={setAgent}
           onSend={sendMessage}
           onCancel={cancelJob}
         />

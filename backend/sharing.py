@@ -225,7 +225,7 @@ class Sharing:
             try:
                 (count,) = connection.execute(
                     "SELECT COUNT(*) FROM jobs WHERE user_id = ? AND substr(created_at, 1, 10) = ? "
-                    "AND status != 'cancelled'",
+                    "AND NOT (status = 'cancelled' AND started_at IS NULL)",  # one stopped halfway did use the GPU
                     (username, today),
                 ).fetchone()
             except sqlite3.OperationalError:  # jobs table not created yet

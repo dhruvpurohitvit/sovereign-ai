@@ -6,11 +6,15 @@ import SignupPage from "./features/auth/SignupPage";
 import WelcomePage from "./features/auth/WelcomePage";
 import ChatView from "./features/chat/ChatView";
 import DevicesPage from "./features/devices/DevicesPage";
+import DataPage from "./features/privacy/DataPage";
 import ModelHub from "./features/models/ModelHub";
 import Projects from "./features/projects/Projects";
 import SettingsPage from "./features/settings/SettingsPage";
 import Status from "./features/status/Status";
 import WebIndicator from "./features/web/WebIndicator";
+import ProofPage from "./features/proof/ProofPage";
+import StopBar from "./features/tools/StopBar";
+import ToolsPage from "./features/tools/ToolsPage";
 
 const initialChatSettings = { modelId: "auto", temperature: 0, numCtx: 8192, systemPrompt: "" };
 
@@ -27,7 +31,7 @@ const navItemsFor = (role) => [
   ...(role === "owner" ? [["models", "Model hub"]] : []),
   ["projects", "Projects"],
   ["devices", "Phone & devices"],
-  ...(role === "owner" ? [["host", "Host"]] : []),
+  ...(role === "owner" ? [["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"], ["proof", "Proof"]] : []),
   ...(role === "guest" ? [] : [["status", "System status"]]),
   ["settings", "Settings"],
 ];
@@ -192,12 +196,13 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {role === "owner" && <StopBar />}
       <nav className="topbar">
         <div className="brand">
           <span className="brand-mark">S</span>
           <div>
             <strong>Sovereign AI</strong>
-            <small>Air-gapped workbench</small>
+            <small>Private workbench</small>
           </div>
         </div>
         <div className="nav-links">
@@ -219,6 +224,9 @@ export default function App() {
       )}
       {page === "models" && role !== "guest" && <ModelHub />}
       {page === "host" && role === "owner" && <HostPage />}
+      {page === "tools" && role === "owner" && <ToolsPage />}
+      {page === "data" && role === "owner" && <DataPage />}
+      {page === "proof" && role === "owner" && <ProofPage />}
       {page === "projects" && <Projects />}
       {page === "status" && role !== "guest" && <Status />}
       {page === "devices" && <DevicesPage />}

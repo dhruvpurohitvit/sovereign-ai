@@ -77,8 +77,10 @@ The rules are read back and tested at each start, not while Ollama runs: an admi
 the next start. The private copy lies in a folder the user can write to, so this does not stop malware that already runs
 as that user.
 
-**Plan:** a network namespace for Ollama on Linux, a DNS block, and the same start-up test for every later child process
-(MCP servers, the coding agent).
+MCP servers, the coding agent and its commands run in `backend/isolation.py` (AppContainer on Windows, namespaces on Linux). A probe
+must fail to get out before every start, or nothing starts. macOS has no such isolation, so nothing starts there (tested).
+
+**Plan:** a network namespace for Ollama on Linux, and a DNS block.
 
 ### 3. Exfiltration through search queries (Phase 5)
 
@@ -107,37 +109,54 @@ A search query can carry a name, a diagnosis or a sentence from a document. What
 
 Retrieved document text is placed inside the **system** message (`backend/agent/generation.py`, `_system_text`), the most trusted position,
 with no marking that it is data (read). An instruction hidden in a PDF therefore speaks with the app's own voice.
-Today the damage is limited, because the model has no tools and code runs only when the user's own words ask for it.
-Phase 3 adds tools, so this must be fixed before that.
+That is the normal chat, where the model has no tools and code runs only when the user's own words ask for it.
 
-**Plan:** put untrusted text in a separate, labelled user message. Track which context is untrusted and have code turn off
-write, execute and desktop tools while it is present. Labels reduce injection but do not stop it: the permission check does.
+"Use tools" is separate: there, documents, earlier answers and tool results are labelled data in a user message, every tool needs the
+owner's grant, and web text turns off tools that change things (tested). Labels reduce injection but do not stop it: the permission check does.
+
+The normal chat tells the model the names and column titles of the chat's CSV files. Whoever made the file chose those words, so
+they go into the same separate block as web text (tested with hostile titles), and only for a person who may use files.
+
+**What remains:** the system message of the normal chat, and a misled model that writes something false or imitates a note of ours
+in its answer. The list of tool steps under an answer comes from the server.
+
+**Plan:** move document text out of the system message in the normal chat too.
 
 ### 5. Tool poisoning (Phases 3, 6 and 7)
 
 A tool's description or output can contain instructions, and an update can change a tool after it was approved.
-**Plan:** a fixed list of allowed tools with pinned versions, a hash of every tool description approved by the
-administrator, a stop when the hash changes, and schema checks on arguments and results.
+**Done for MCP servers** (`backend/mcp/`, `backend/routes_tools.py`; tested with a hostile server in the real isolation):
+
+- The owner approves the program and each tool by hash. A changed program, script folder, description or schema switches it off
+  until a new approval, and a new approval starts without grants.
+- Servers have no network and only the folders the owner named. The Confidential profile starts none.
+- Results count as web content, so tools that change things are off afterwards, unless the owner marked the server as local-only.
+- The emergency stop ends every program started through `backend/isolation.py` and blocks new ones, also after a restart.
+
+**Not covered:** modules loaded from outside the script's folder (`python -m name`, a global `node_modules`), libraries beside the
+program itself, and files in folders the server may write to. The page warns about them. The script folder is hashed at each start,
+not while the server runs. Which capability a tool needs is the owner's judgement: a server with a writable folder can write there
+from any of its tools. The emergency stop does not end Docker runs or Ollama.
 
 ### 6. Sandbox escape
 
-Docker runs have no network, 256 MB of memory, one CPU, 64 processes and `no-new-privileges`. A container that
-times out is removed, and the next run works (tested with Docker 28.4). Gaps (read):
+**Docker** runs have no network, no capabilities, a user without rights, a read-only file system, limits on memory, processor time,
+processes and output, and images pinned to a digest that are never downloaded by themselves. The attack suite in `tests/sandbox_attacks/`
+runs in CI on Linux. A fault in Docker or the system kernel would still get out.
 
-- The container runs as root with default capabilities and a writable root file system.
-- Output size is not limited.
-- Image tags are not pinned to a digest.
-
-**Plan:** drop all capabilities, use a non-root user, a read-only root, an output limit and pinned
-digests. Pyodide runs only in the browser (Phase 4), never in the server, Node or Deno process.
+**Python in the browser** runs in a worker inside a sandboxed frame without an address of its own. A breach stops it, is logged, and blocks
+the next run until the user allows it. The attacks run in a real Chrome in CI. The report of a breach comes from the user's own browser, so
+someone who controls that browser can hide it, but reaches only what they could reach anyway. numpy and pandas come with the app: each file is
+compared with a fixed SHA-256 before it enters the frame, and code cannot fetch other packages (tested). The code gets copies
+of the files of its own chat, never of another chat or user (tested). It has no connection, so it cannot send them on, and changes are not kept.
 
 ### 7. One user reading another user's data
 
 Retrieval filters by owner and returns nothing when the owner is missing. The baseline tests this directly.
 Gaps:
 
-- Retention deletes old chats and files but **not their indexed text or their job records**, which hold the prompts and
-  answers. The job records were tested; the indexed text, which stays searchable, was read.
+- The owner's retention page also removes indexed text and job records (tested). The older clean-up at sign-in, which deletes chats
+  that were started more than 30 days ago, **does not** (read).
 - Behind Tailscale Funnel every visitor appears as 127.0.0.1, so the limit on wrong invite and pairing codes is
   shared: one visitor's mistakes can lock out everyone (read).
 
@@ -151,7 +170,10 @@ encrypt the app's own data in Phase 8, with the key held by the operating system
 
 `requirements.txt` has no versions or hashes. The installer runs the latest `uv` script and the latest `main` branch
 without a checksum (Node.js is checked). Models downloaded from Hugging Face are not checked (read).
-**Plan:** a locked requirements file with hashes, checksums for models in Phase 2, signed releases in Phase 8.
+Since Phase 2 a model with a wrong checksum is deleted. The offline bundle (`scripts/make_offline_bundle.py`) locks every package by hash, and
+its installer checks every file before it runs anything. The bundle is not signed: its SHA-256 has to travel separately.
+
+**Plan:** a locked requirements file for the normal install too, and signed releases.
 
 ## What this project will not claim
 

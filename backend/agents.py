@@ -127,12 +127,20 @@ def run_agent(
     registry: Any,
     context: ToolContext,
     clock: Callable[[], float] = time.monotonic,
+    on_refusal: Callable[[str, str], None] = lambda tool, reason: None,
+    tool_first: bool = False,
 ) -> AgentResult:
     """
     Runs one agent until it answers or reaches a limit. Blocks, so call it from a worker thread.
 
     max_seconds counts the time the model and the tools really run, not the time spent waiting for a free slot.
     A tool that has started is not interrupted; its own limits apply.
+
+    on_refusal(tool, reason) hears of a tool the model asked for but may not use, which registry.call() never sees.
+    The tool is "" when there is none with that name.
+
+    tool_first: the model is not offered to answer before a tool has run. A small model otherwise likes to repeat a
+    number from earlier in the chat instead of opening the new file.
     """
     given = list(segments)
     found: list[ContextSegment] = []
@@ -163,6 +171,8 @@ def run_agent(
             audit_refusal(context, "", "grants unreadable")
             return ended("failed", error="The permissions could not be read, so the agent was stopped.")
         schema = action_schema(specs)
+        if tool_first and specs and not found:
+            schema = {"anyOf": [choice for choice in schema["anyOf"] if "tool" in choice["properties"]]}
         catalogue = [_catalogue(specs)] if specs else []
         problem = ""
         for _attempt in range(2):  # the second one is the single repair
@@ -192,6 +202,7 @@ def run_agent(
                     known = action["tool"] in refused
                     reason = refused[action["tool"]] if known else "There is no tool with that name."
                     audit_refusal(now, action["tool"] if known else "", reason if known else "unknown tool")
+                    on_refusal(action["tool"] if known else "", reason)
                     raise SchemaInvalid(f"that tool is not available. {reason}")
                 break
             except SchemaInvalid as error:
@@ -208,7 +219,7 @@ def run_agent(
         outcome = registry.call(action["tool"], action["arguments"], now)
         spent += clock() - started
         # Also marked when the web content came earlier: the arguments in the segment were written after reading it.
-        web = now.web_content_present or Capability.NETWORK in specs[action["tool"]].capabilities
+        web = now.web_content_present or _brings_web(specs[action["tool"]])
         found.append(_as_segment(action, outcome, record, web))
 
     return ended("max_steps", error=f"{record.name} found no answer in {record.max_steps} steps.")
@@ -292,6 +303,16 @@ def _may_be_web(segment: ContextSegment, context: ToolContext) -> bool:
     if segment.source.startswith(WEB):
         return True
     return segment.tainted and context.profile == Profile.PERSONAL and not segment.source.startswith(_NOT_WEB)
+
+
+def _brings_web(spec: ToolSpec) -> bool:
+    """
+    A third-party server has no network, but what it returns can have been written by anyone: mail, a saved page.
+    Its results count as web content unless the owner marked the server as local-only.
+    """
+    if spec.name.startswith("mcp."):
+        return getattr(spec, "local_only", False) is not True
+    return Capability.NETWORK in spec.capabilities
 
 
 _TOKEN = re.compile(r"[A-Za-z]{1,4}|[^A-Za-z\s]|[^\S ]| {2,}")
