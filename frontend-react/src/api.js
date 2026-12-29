@@ -227,6 +227,14 @@ export const api = {
       body: JSON.stringify({ reason }),
     }),
   allowSandbox: () => request("/sandbox/allow", { method: "POST" }),
+  tableExamples: () => request("/table-examples"),
+  rememberQuery: (sessionId, sql) =>
+    request("/table-examples", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId, sql }),
+    }),
+  forgetQuery: (id) => request(`/table-examples/${id}`, { method: "DELETE" }),
 
   consent: () => request("/me/consent", { method: "POST" }),
   deleteMe: () => request("/me", { method: "DELETE" }),

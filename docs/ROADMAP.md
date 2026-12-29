@@ -102,6 +102,13 @@ refused 10 of 10, faithfulness 86.5%, first token p50 0.72 s and p95 0.82 s, tot
 One pass each on 29 December 2026 with `qwen3:8b`, before and after: expected facts 85% and 87.5% (34 and 35 of 40), unanswerable
 refused 10 of 10 both times, faithfulness 94.6% and 97.2%. One pass cannot show an improvement, only that nothing got clearly worse.
 
+### Remembered table questions
+
+A person can approve the SQL under a table answer; the Data agent then gets the closest approved questions as examples.
+Measured on 29 December 2026 with `qwen3:8b` through the whole app, one pass each: 3 of 7 right without examples and 6 of 7 with
+them, on the questions the wording was chosen with; 6 of 7 and 7 of 7 on seven new ones. No example was applied where it did not
+belong. The case it still gets wrong: "active customers in Pune", where the column holds the value `A`.
+
 ## Phases and acceptance criteria
 
 ### Phase 0.5: firewall fixes

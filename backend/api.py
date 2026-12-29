@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import chat_agents, egress, model_config, ollama_guard, pairing, routes_web, setup_models
+from backend import chat_agents, egress, model_config, ollama_guard, pairing, routes_web, setup_models, table_examples
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -85,7 +85,7 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
-    "/privacy", "/web", "/sandbox", "/tools",
+    "/privacy", "/web", "/sandbox", "/tools", "/table-examples",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
@@ -1218,6 +1218,7 @@ app.include_router(routes_web.router)
 # ----------------------------------------------------------------------------
 
 app.include_router(sandbox_router)
+app.include_router(table_examples.router)
 
 if WEB_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

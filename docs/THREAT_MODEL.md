@@ -116,6 +116,10 @@ owner's grant, and web text turns off tools that change things (tested). Labels 
 The normal chat tells the model the names and column titles of the chat's CSV files. Whoever made the file chose those words, so
 they go into the same separate block as web text (tested with hostile titles), and only for a person who may use files.
 
+A person can have the SQL under a table answer remembered (`backend/table_examples.py`). The server takes question and SQL from the
+saved chat, not from the page, refuses a chat with web text, and gives them to later chats of that person only, as data (tested). A
+hostile table could still lead the model to a wrong query that somebody approves; the SQL is shown first and can only read.
+
 **What remains:** Word files are written from passages between plain `<context>` tags, which a document could close, and a misled model that writes something false or imitates a note of ours
 in its answer. The list of tool steps under an answer comes from the server.
 

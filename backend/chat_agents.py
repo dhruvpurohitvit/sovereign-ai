@@ -14,7 +14,7 @@ from concurrent.futures import CancelledError
 from dataclasses import replace
 from typing import Callable, Literal
 
-from backend import agents, policy
+from backend import agents, policy, table_examples
 from backend.contracts import (
     AgentRecord, Capability, ContextSegment, InferenceRequest, PolicyDenied, ToolContext, ToolResult, ToolSpec,
 )
@@ -149,6 +149,8 @@ class RunRegistry(Registry):
         else:
             why = f"It was granted, but did not work: {result.error}" if self._started else result.error
         self.note(name, self._started, why)
+        if result.ok and name == "query_table":  # shown to the user, who may have it remembered
+            self.steps[-1]["sql"] = arguments["sql"]
         return result
 
     def note(self, tool: str, allowed: bool, why: str) -> None:
@@ -246,7 +248,11 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
         from_web, from_tools = False, True
     else:
         try:
-            result = agents.run_agent(record, prompt, _given(session_id, params.get("file_name"), web),
+            given = _given(session_id, params.get("file_name"), web)
+            if name == "Data" and (approved := table_examples.segments(actor, prompt)):
+                given = approved + given
+                record = replace(record, role_prompt=f"{record.role_prompt} {table_examples.HOW_TO_USE}")
+            result = agents.run_agent(record, prompt, given,
                                       scheduler=line, registry=registry, context=context,
                                       tool_first=name != "Code",
                                       on_refusal=lambda tool, why: registry.note(tool, False, why))

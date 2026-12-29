@@ -3,6 +3,7 @@ import { api } from "../../api";
 import ErrorNotice from "../../components/ErrorNotice";
 import PasswordForm from "./PasswordForm";
 import PreferenceSections from "./PreferenceSections";
+import TableExamples from "./TableExamples";
 
 const applyTheme = (theme) => {
   document.documentElement.dataset.theme = theme;
@@ -79,6 +80,7 @@ export default function SettingsPage({ onSettingsSaved }) {
         <PreferenceSections form={form} update={update} models={models} />
         <button className="primary" type="submit">Save settings</button>
       </form>
+      <TableExamples submitting={submitting} />
       <PasswordForm submitting={submitting} />
     </div>
   );

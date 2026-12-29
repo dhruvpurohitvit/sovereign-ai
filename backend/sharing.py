@@ -418,7 +418,8 @@ class Sharing:
             connection.execute("DELETE FROM sessions WHERE user_id = ?", (username,))
             connection.execute("DELETE FROM auth_sessions WHERE username = ?", (username,))
             # Permissions too: someone who later takes the same name must not inherit them.
-            for table, column in (("jobs", "user_id"), ("tool_grants", "actor"), ("sandbox_blocks", "username")):
+            for table, column in (("jobs", "user_id"), ("tool_grants", "actor"), ("sandbox_blocks", "username"),
+                                  ("table_examples", "username")):
                 try:
                     connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (username,))
                 except sqlite3.OperationalError as error:

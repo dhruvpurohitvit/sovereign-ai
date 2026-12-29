@@ -106,6 +106,9 @@ ROUTES = {
     "GET /sandbox/files/{session_id}/{name}": "chat.use",
     "POST /sandbox/violations": "chat.use",
     "POST /sandbox/allow": "chat.use",
+    "GET /table-examples": "chat.use",
+    "POST /table-examples": "chat.use",
+    "DELETE /table-examples/{example_id}": "chat.use",
 }
 NEEDS_A_ROLE = {route: action for route, action in ROUTES.items() if action not in (PUBLIC, CONTROL)}
 

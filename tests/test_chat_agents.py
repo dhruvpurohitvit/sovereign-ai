@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, audit, chat_agents, rag_engine, routes_tools, workspace
+from backend import api, audit, chat_agents, rag_engine, routes_tools, table_examples, workspace
 from backend.auth import hash_password
 from backend.contracts import Capability, PolicyDenied, Profile, ToolContext
 from backend.db import db
@@ -430,6 +430,45 @@ def test_warnings_reach_the_model_and_the_user(world):
     warning = "amount holds text that looks like numbers"
     assert warning in shown(model)[0]
     assert "About the numbers:" in result["final_output"] and warning in result["final_output"]
+
+
+def test_an_approved_question_helps_only_its_owner(world):
+    allow("describe_table")
+    allow("query_table")
+    sql = "SELECT count(*) FROM sales"
+    session_id = new_chat(world, sales_csv="item,amount\na,4\nb,5\n")
+    world.script([use("describe_table", path="sales.csv"), use("query_table", sql=sql), {"answer": "Two."}])
+    result = ask(world, session_id, "How many sales were made?", "Data")
+    assert [step.get("sql") for step in result["tool_steps"]] == [None, sql]
+    mine, other = world.clients[MEMBER], world.clients[OWNER]
+
+    def remember(client, session_id, sql):
+        return client.post("/table-examples", json={"session_id": session_id, "sql": sql}).status_code
+
+    assert remember(other, session_id, sql) == 404  # not their chat
+    assert remember(mine, session_id, "SELECT 1") == 404  # no agent ran this
+    assert mine.get("/table-examples").json() == {"examples": []}
+    assert [remember(mine, session_id, sql) for _ in range(2)] == [200, 200]
+    [saved] = mine.get("/table-examples").json()["examples"]
+    assert (saved["question"], saved["sql"]) == ("How many sales were made?", sql)
+    assert other.get("/table-examples").json() == {"examples": []}
+
+    model = world.script([{"answer": "ok"}] * 3)
+    ask(world, new_chat(world), "How many SALES in June?", "Data")
+    everything, system = shown(model)
+    assert sql in everything and sql not in system and table_examples.HOW_TO_USE in system
+    ask(world, new_chat(world), "Largest invoice?", "Data")
+    assert sql not in shown(model)[0]
+    allow("query_table", READ, OWNER)
+    ask(world, new_chat(world, OWNER), "How many sales were made?", "Data", user=OWNER)
+    assert sql not in shown(model)[0]
+
+    other.delete(f"/table-examples/{saved['id']}")
+    assert len(mine.get("/table-examples").json()["examples"]) == 1
+    web_chat.save(session_id, "search", "q", [])
+    assert remember(mine, session_id, sql) == 403  # web text may have written the query
+    mine.delete(f"/table-examples/{saved['id']}")
+    assert mine.get("/table-examples").json() == {"examples": []}
 
 
 def test_python_runs_only_in_the_sandbox(world, monkeypatch):
