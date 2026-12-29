@@ -9,6 +9,7 @@ const backend = { target: "http://127.0.0.1:8000", changeOrigin: false, secure: 
 const apiPaths = [
   "/api", "/auth", "/users", "/chat", "/jobs", "/pair", "/sessions", "/models",
   "/projects", "/history", "/artifacts", "/download", "/sentry", "/system", "/web",
+  "^/sandbox/", // not /sandbox.html, which Vite serves itself
 ];
 
 export default defineConfig({

@@ -3,6 +3,7 @@ Real attacks on the real sandbox. Skipped when Docker is not running or a pinned
 Run with -s to see the measurements.
 """
 
+import json
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ import pytest
 
 import backend
 from backend.tools import docker_sandbox
+from conftest import missing_tool
 
 HELLO = {
     "python": "print('hello')",
@@ -30,7 +32,7 @@ def ask_docker(*args):
 @pytest.fixture(scope="module")
 def engine():
     if not docker_sandbox.is_docker_available():
-        pytest.skip("Docker is not running")
+        missing_tool("docker", "Docker is not running")
 
 
 @pytest.fixture
@@ -46,7 +48,7 @@ def attack(engine, monkeypatch):
 
     def run(code, language="python", timeout_seconds=30):
         if ask_docker("image", "inspect", docker_sandbox.image_reference(language)).returncode:
-            pytest.skip(f"image missing: docker pull {docker_sandbox.image_reference(language)}")
+            missing_tool("docker", f"image missing: docker pull {docker_sandbox.image_reference(language)}")
         started = time.monotonic()
         result = docker_sandbox.execute_code(code, language, timeout_seconds)
         result["seconds"], result["kills"] = round(time.monotonic() - started, 2), kills
@@ -208,6 +210,18 @@ print("done")
 """)
     assert result["success"], result["stderr"]
     assert result["stdout"] == "['main.py']\ndone\n"
+
+
+def test_the_proxy_password_of_the_user_stays_outside(attack, tmp_path, monkeypatch):
+    # A config folder of its own has no contexts, so name the engine that is in use now.
+    host = ask_docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.strip()
+    kinds = ("httpProxy", "httpsProxy", "ftpProxy", "noProxy", "allProxy")
+    proxies = {"default": {kind: "http://user:secret@proxy.example:3128" for kind in kinds}}
+    (tmp_path / "config.json").write_text(json.dumps({"proxies": proxies}))
+    monkeypatch.setenv("DOCKER_HOST", host)
+    monkeypatch.setenv("DOCKER_CONFIG", str(tmp_path))
+    result = attack("import os; print([v for k, v in os.environ.items() if 'proxy' in k.lower() and v])")
+    assert result["success"] and result["stdout"] == "[]\n"
 
 
 def test_no_way_to_more_privileges(attack):
