@@ -13,10 +13,11 @@ def encode_image(file_path):
 # Create dummy image
 from PIL import Image
 img = Image.new('RGB', (100, 100), color = 'red')
-img.save('test.png')
+TEST_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'test.png')
+img.save(TEST_IMAGE)
 
 llm = ChatOllama(model="qwen2.5vl:7b", num_ctx=8192)
-image_data = encode_image("test.png")
+image_data = encode_image(TEST_IMAGE)
 
 print("Testing direct URL...")
 try:
