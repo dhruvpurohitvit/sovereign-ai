@@ -8,6 +8,8 @@ These documents explain all of it. Each starts in plain words and then gives the
 | understand the whole project | [PROJECT_GUIDE.md](PROJECT_GUIDE.md), the main document |
 | install it and fix set-up problems | [SETUP.md](SETUP.md) |
 | use it, click by click | [USER_GUIDE.md](USER_GUIDE.md) |
+| use it from a phone or share it with friends | [PHONE_AND_SHARING.md](PHONE_AND_SHARING.md) |
+| look up models, speed, settings and the API | [REFERENCE.md](REFERENCE.md) |
 | know what keeps data private, and what does not | [SECURITY.md](SECURITY.md) |
 | know how it was tested, and the results | [TESTING.md](TESTING.md) |
 | change the code | [ARCHITECTURE.md](ARCHITECTURE.md) |

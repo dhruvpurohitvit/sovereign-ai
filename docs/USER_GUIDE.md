@@ -82,7 +82,7 @@ If code tries to break out, *you see* "Stopped" and the reason. **Allow again** 
 3. Scan it with the phone's camera and open the link. *You see* the app on the phone, already signed in.
 
 The code works once and for 5 minutes. To disconnect a lost phone: **Phone & devices → Signed-in devices → Sign out**.
-From outside your home, use Tailscale: [README](../README.md#away-from-home-tailscale-recommended).
+From outside your home, use Tailscale: [README](PHONE_AND_SHARING.md#away-from-home-tailscale-recommended).
 
 ## 8. Invite friends
 
