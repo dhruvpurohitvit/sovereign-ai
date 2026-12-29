@@ -33,6 +33,7 @@ from backend.websearch.settings import profile
 log = get_logger("speech")
 router = APIRouter(prefix="/voice")
 
+WINDOWS = sys.platform == "win32"
 FOLDER = Path(PROJECT_ROOT) / "models" / "speech" / "bin"
 PROGRAM, MODEL = "whisper-cli.exe", "ggml-small.en-q5_1.bin"
 # Both MIT. The address, the size and the SHA-256 of what is downloaded.
@@ -61,7 +62,7 @@ def ready() -> bool:
 
 def refusal() -> str:
     """Why there is no voice here, or ""."""
-    if sys.platform != "win32":
+    if not WINDOWS:
         return "Voice works on Windows only."
     decision = policy.feature_allowed(profile(), Feature.VOICE)
     return "" if decision.allowed else decision.reason

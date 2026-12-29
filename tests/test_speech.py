@@ -33,7 +33,7 @@ def installed(monkeypatch, tmp_path):
         (tmp_path / name).write_bytes(b"x")
     monkeypatch.setattr(speech, "FOLDER", tmp_path)
     monkeypatch.setattr(speech, "_state", {"working": False, "problem": ""})
-    monkeypatch.setattr(speech.sys, "platform", "win32")
+    monkeypatch.setattr(speech, "WINDOWS", True)
     monkeypatch.setenv("SOVEREIGN_PROFILE", "personal")
     api.sharing.update_settings(voice=True)
     yield tmp_path
