@@ -157,10 +157,12 @@ def test_docker_is_opened_for_code_only_after_the_owner_agreed(docker, monkeypat
 
 def test_every_run_is_written_down_first(docker, monkeypatch):
     monkeypatch.setattr(docker_sandbox, "_run_container", lambda *_: (0, "3\n", "", False))
+    for _ in range(2):  # earlier runs, which must not be taken for the last one
+        code_runner.record_run("earlier", "c")
     docker_sandbox.execute_code("print('my secret')")
-    entry = audit.read(event="sandbox.run", limit=1)[-1]
+    entry = audit.read(event="sandbox.run", limit=10_000)[-1]
     assert entry["details"] == {"language": "python"} and "my secret" not in str(entry)
-    assert code_runner.recent_runs(1)[0]["language"] == "python"
+    assert [run["language"] for run in code_runner.recent_runs(2)] == ["python", "c"]
 
     def refuse(*_, **__):
         raise AuditUnavailable("full")

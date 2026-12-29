@@ -6,6 +6,7 @@ This module holds the choice, opens Docker when it is needed, and downloads the 
 Docker is opened only after the owner switched that on, and it is never stopped or restarted from here.
 """
 
+from collections import deque
 from __future__ import annotations
 
 import os
@@ -179,4 +180,4 @@ def record_run(name: str, language: str) -> bool:
 def recent_runs(limit: int = 10) -> list[dict]:
     """Newest first. The code itself is not in the log."""
     return [{"at": entry["at"], "language": entry["details"].get("language", "")}
-            for entry in audit.read(event="sandbox.run", limit=limit)][::-1]
+            for entry in deque(audit.entries(event="sandbox.run"), maxlen=limit)][::-1]
