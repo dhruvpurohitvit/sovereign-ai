@@ -88,7 +88,6 @@ def test_a_csv_becomes_a_typed_table_in_the_session_folder(folder):
     (["+919800000000"], "TEXT", "+919800000000"),
     (["12345678901234567890"], "TEXT", "12345678901234567890"),
     (["1.5e+999"], "TEXT", "1.5e+999"),
-    (["nan", "1"], "TEXT", "nan"),
     (["١٢"], "TEXT", "١٢"),
     (["=1+1", "=cmd|' /C calc'!A0"], "TEXT", "=1+1"),
 ])
@@ -159,7 +158,9 @@ def zip_bomb():
     ("t.xlsx", zip_bomb(), "Excel"),
     ("t.xlsx", b"a,b\n1,2\n", "Excel"),
     ("t.txt", b"a,b\n1,2\n", "Only CSV"),
-    ("t.csv", b'a\n"' + b"x" * 140_000, "not a valid CSV"),
+    ("t.csv", b'a\n"' + b"x" * 140_000, "not valid near line 2"),
+    ("t.csv", b'item,amount\nA,1\n"5 inch pipe,10\nB,20\n', "not valid near line 3.*quotation mark"),
+    ("t.csv", b'item,amount\n"5 inch pipe,10\nB,20\n"6 inch pipe",30\n', "not valid near line 2"),
     ("t.csv", b"a\n" + b"x" * 100_000, "too much text"),
     ("t.csv", b"a," * 200 + b"a\n", "columns"),
 ])
@@ -195,6 +196,99 @@ def test_files_with_similar_names_get_their_own_tables_and_can_be_joined(folder)
     one, two = load(folder, "id,a\n1,x\n", "Q1 sales.csv"), load(folder, "id,b\n1,y\n", "q1-sales.csv")
     assert (one.name, two.name) == ("q1_sales", "q1_sales_2")
     assert rows(two, "SELECT a, b FROM q1_sales JOIN q1_sales_2 USING (id)") == [["x", "y"]]
+
+
+def numbers(folder, cells, separator=","):
+    """Loads the cells as one column and returns its type, its sum and the warnings of that query."""
+    lines = [f'{number}{separator}"{cell}"\n' for number, cell in enumerate(cells)]
+    table = load(folder, f"n{separator}amount\n" + "".join(lines))
+    result = query(table.database, "SELECT sum(amount) FROM sales")
+    return table.columns[1]["type"], result["rows"][0][0], " ".join(result.get("warnings", []))
+
+
+@pytest.mark.parametrize("separator, cells, kind, total, note", [
+    (",", ["1,200.50", "2,300.00", "900.00"], "REAL", 4400.5, ""),
+    (",", ["1,234,567", "1,234"], "INTEGER", 1235801, ""),
+    (",", ["12,34,567", "-1,000"], "INTEGER", 1233567, ""),  # Indian grouping
+    (",", ["$100", "$200"], "INTEGER", 300, "$"),
+    (",", ["-₹1,200.50", "₹200"], "REAL", -1000.5, "₹"),
+    (",", ["10%", "12.5 %"], "REAL", 22.5, "%"),
+    (";", ["1,99", "2,99"], "REAL", 4.98, "decimal comma"),
+    (",", ["1.200,50", "1.234.567,00"], "REAL", 1235767.5, "decimal comma"),
+    (",", ["1.234", "2.500"], "REAL", 3.734, ""),
+    (",", ["100", "9", "N/A", "-", ""], "INTEGER", 109, "similar): 2"),
+])
+def test_one_clear_number_format_becomes_numbers(folder, separator, cells, kind, total, note):
+    found, value, warnings = numbers(folder, cells, separator)
+    assert (found, value) == (kind, pytest.approx(total))
+    assert "WARNING" not in warnings and (note in warnings if note else warnings == "")
+
+
+@pytest.mark.parametrize("separator, cells", [
+    (",", ["1,234", "900"]),  # 1234 or 1.234
+    (";", ["1.234", "2.500"]),
+    (",", ["1,2", "3,4"]),  # two choices, or a decimal comma
+    (",", ["1,200.50", "1.200,50"]),
+    (",", ["$100", "€100"]),
+    (",", ["$100", "100"]),
+    (",", ["100", "9", "unknown", "later", "later"]),
+    (",", ["Rs. 100", "Rs. 200"]),
+    (",", ["5 kg", "7 kg"]),
+    (",", ["(100)", "50"]),
+    (",", ["1 200", "300"]),
+    (",", ["007", "12"]),
+])
+def test_unclear_numbers_stay_text_and_every_answer_warns(folder, separator, cells):
+    kind, _, warnings = numbers(folder, cells, separator)
+    assert kind == "TEXT" and "WARNING: amount holds text" in warnings
+    table = load_table(folder / "sales.csv", owner="asha")
+    assert rows(table, "SELECT amount FROM sales ORDER BY n") == [[cell] for cell in cells]
+    for sql in ("SELECT n FROM sales WHERE amount > 50", "SELECT * FROM sales",
+                "WITH t AS (SELECT amount x FROM sales) SELECT max(x) FROM t"):
+        assert "WARNING" in query(table.database, sql)["warnings"][0], sql
+    assert "warnings" not in query(table.database, "SELECT sum(n) FROM sales")
+
+
+def test_empty_marks_only_count_as_empty_among_numbers(folder):
+    table = load(folder, "amount,country\n100,NA\n9,IN\nN/A,None\n")
+    assert rows(table, "SELECT max(amount), avg(amount) FROM sales") == [[100, 54.5]]
+    result = query(table.database, "SELECT country FROM sales")
+    assert result["rows"] == [["NA"], ["IN"], ["None"]] and "warnings" not in result
+
+
+def test_many_warnings_are_cut_short(folder):
+    table = load(folder, ",".join(f"c{n}" for n in range(30)) + "\n" + ",".join(["007"] * 30) + "\n")
+    warnings = query(table.database, "SELECT * FROM sales")["warnings"]
+    assert len(warnings) == 11 and "20 more" in warnings[-1]
+
+
+def test_an_unnamed_first_column_does_not_shift_the_others(folder):
+    table = load(folder, "\n\tamount\tunits\n0\t100\t5\n1\t200\t6\n")
+    assert [column["name"] for column in table.columns] == ["column_1", "amount", "units"]
+    assert rows(table, "SELECT sum(amount), sum(units) FROM sales") == [[300, 11]]
+
+
+def test_spaces_around_values_are_dropped(folder):
+    table = load(folder, 'name, city\nA, Paris\nB, "Paris, France"\nC,Paris \n')
+    assert rows(table, "SELECT count(*) FROM sales WHERE city = 'Paris'") == [[2]]
+    assert rows(table, "SELECT city FROM sales WHERE name = 'B'") == [["Paris, France"]]
+
+
+@pytest.mark.parametrize("first", ["sep=;", '"sep=;"', "SEP=;"])
+def test_the_separator_line_of_excel_is_not_the_header(folder, first):
+    table = load(folder, f"{first}\r\nname,x;amount\r\nA;1\r\nB;2\r\n")
+    assert [column["name"] for column in table.columns] == ["name_x", "amount"]
+    assert rows(table, "SELECT sum(amount) FROM sales") == [[3]]
+
+
+def test_a_table_saved_by_an_older_version_is_loaded_again(folder):
+    table = load(folder, 'amount\n"1,200.50"\n')
+    with sqlite3.connect(table.database) as connection:
+        status = os.stat(folder / "sales.csv")
+        connection.execute("UPDATE _tables SET stamp = ?", (f"{status.st_size}:{status.st_mtime_ns}",))
+        connection.execute("UPDATE sales SET amount = 1")
+    connection.close()
+    assert rows(load_table(folder / "sales.csv", owner="asha"), "SELECT amount FROM sales") == [[1200.5]]
 
 
 # ---------------------------------------------------------------- ownership
@@ -471,3 +565,12 @@ def test_schemas_are_strict(folder, call):
         ("query_table", {"sql": "SELECT ?", "parameters": [{}]}), ("query_table", {"sql": "x" * 5001}),
     ]:
         assert call(name, context, **arguments).error.startswith("Invalid arguments")
+
+
+def test_the_model_sees_the_warnings_of_both_tools(folder, call):
+    (folder / "sales.csv").write_text('name,amount\nA,"1,234"\nB,900\n')
+    context = context_of(folder)
+    described = call("describe_table", context, path="sales.csv").value
+    assert "WARNING" in described["columns"][1]["note"] and "note" not in described["columns"][0]
+    answer = call("query_table", context, sql="SELECT sum(amount) FROM sales").value
+    assert list(answer)[0] == "warnings" and "WARNING: amount holds text" in answer["warnings"][0]

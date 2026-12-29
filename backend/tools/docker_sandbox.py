@@ -49,6 +49,13 @@ LANGUAGES = {
     "cpp": ("gcc:14", "main.cpp", "g++ /workspace/main.cpp -o /build/program && exec /build/program", True),
 }
 
+# The docker command copies the proxies of the user's config.json, with their password, into every container,
+# but not over a variable that is already set. Empty values keep them out.
+NO_PROXIES = [
+    word for kind in ("HTTP", "HTTPS", "FTP", "NO", "ALL")
+    for word in ("--env", f"{kind}_PROXY=", "--env", f"{kind.lower()}_proxy=")
+]
+
 ALIASES = {
     "py": "python", "python3": "python",
     "js": "javascript", "node": "javascript", "nodejs": "javascript",
@@ -98,6 +105,7 @@ def _command(name: str, language: str, source: Path, timeout_seconds: float) -> 
         "--volume", f"{source}:/workspace:ro",
         "--workdir", "/tmp",  # programs that write to the current or home folder still work
         "--env", "HOME=/tmp",
+        *NO_PROXIES,
         "--init",
         "--entrypoint", "timeout",  # a second clock inside, in case this server dies while the code runs
         image_reference(language),

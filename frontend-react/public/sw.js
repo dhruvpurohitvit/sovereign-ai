@@ -3,7 +3,7 @@
 // sessions always come from the live server.
 const CACHE = "sovereign-shell-v1";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
-const API = /^\/(api|auth|users|chat|jobs|pair|sessions|models|projects|history|artifacts|download|sentry|system)(\/|$)/;
+const API = /^\/(api|auth|users|chat|jobs|pair|sessions|models|projects|history|artifacts|download|sentry|system|sandbox)(\/|$)/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));

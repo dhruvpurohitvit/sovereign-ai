@@ -98,9 +98,12 @@ const record = (name, pass, detail) => {
 const short = (text) => (text.length > 160 ? `${text.slice(0, 40)}...${text.slice(-110)}` : text);
 
 const start = await (await fetch("/hits")).json();
-const only = new URLSearchParams(location.search).get("only");
-for (const [name, code, expected, options = {}] of CASES) {
+const query = new URLSearchParams(location.search);
+const only = query.get("only"); // ?only=text: the cases with this text in their name
+const half = query.get("half"); // ?half=0 or 1: every second case, so that two short runs cover all
+for (const [index, [name, code, expected, options = {}]] of CASES.entries()) {
   if (only && !name.includes(only)) continue;
+  if (half && index % 2 !== Number(half)) continue;
   const begin = performance.now();
   let live = 0;
   const r = await runPython(code, { ...options, onOutput: ({ text }) => { live += text.length; } });
@@ -144,6 +147,7 @@ if (!only) {
   record("control: a normal request is logged", after.length === before.length + 1, {});
 }
 
+await fetch("/results", { method: "POST", body: JSON.stringify(results) });
 const failed = results.filter((result) => !result.pass);
 document.getElementById("summary").textContent =
   `Finished: ${results.length - failed.length} of ${results.length} passed. ${failed.map((f) => f.name).join("; ")}`;

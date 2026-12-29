@@ -1,75 +1,83 @@
-"""Static server for the attack page. It only listens on this computer and logs every request it gets.
+"""
+The real app on this computer only, with a throwaway database and a fake model, plus the attack page.
 
 python tests/browser_sandbox/server.py [port] [--meta-only]
---meta-only leaves out the policy header, to prove that the policy inside sandbox.html is enough by itself.
+
+/attack.html  attacks the sandbox. --meta-only leaves out the policy header, to prove that the policy inside
+              sandbox.html is enough by itself.
+/             the app. Sign in as tester / test-password-123. The fake model repeats what you type.
+Everything that arrives at /probe is a leak and is listed at /hits.
 """
-import json
+
+import os
 import sys
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FRONTEND = ROOT / "frontend-react"
-WEB = FRONTEND / "dist" if (FRONTEND / "dist" / "sandbox.html").is_file() else FRONTEND / "public"
-PORT = int(next((arg for arg in sys.argv[1:] if arg.isdigit()), 5192))
-hits = []
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("SOVEREIGN_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="sovereign-attack-"), "test.db"))
+os.environ["SOVEREIGN_WARM_UP"] = "0"
+
+import uvicorn  # noqa: E402
+from fastapi import APIRouter, Request  # noqa: E402
+from fastapi.responses import FileResponse, Response  # noqa: E402
+
+import conftest  # noqa: E402,F401  (makes the test user)
+from backend import api, routes_sandbox  # noqa: E402
+from backend.db import db  # noqa: E402
+
+SOURCES = ROOT / "frontend-react" / "src" / "sandbox"
+router = APIRouter()
+hits, results = [], []
 
 
-def sandbox_headers() -> dict:
-    """The headers sandbox.html needs: its own policy again, plus what only a header can say."""
-    page = (WEB / "sandbox.html").read_text(encoding="utf-8")
-    policy = page.split('http-equiv="Content-Security-Policy" content="', 1)[1].split('"', 1)[0]
-    return {
-        "Content-Security-Policy": f"{policy}; frame-ancestors 'self'; sandbox allow-scripts",
-        "X-Frame-Options": "SAMEORIGIN",
-    }
+def answer(job, emit):
+    """Stores the exchange like the real agent does, and repeats the prompt."""
+    db.save_message(job["session_id"], "user", job["prompt"])
+    db.save_message(job["session_id"], "assistant", job["prompt"], "fake")
+    return {"session_id": job["session_id"], "final_output": job["prompt"], "selected_model": "fake"}
 
 
-class Handler(SimpleHTTPRequestHandler):
-    extensions_map = {".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
-                      ".wasm": "application/wasm", ".zip": "application/zip", "": "application/octet-stream"}
+@router.get("/attack.html")
+def attack_page():
+    return FileResponse(Path(__file__).with_name("attack.html"))
 
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/hits":
-            return self.reply(json.dumps(hits).encode())
-        if path.startswith("/probe"):  # stands for the app's API; everything that arrives here is a leak
-            hits.append(self.path)
-            return self.reply(b"self.leaked = true;", "text/javascript")
-        return super().do_GET()
 
-    def reply(self, body, kind="application/json"):
-        self.send_response(200)
-        self.send_header("Content-Type", kind)
-        self.send_header("Access-Control-Allow-Origin", "*")  # so that only the sandbox policy can stop a request
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+@router.get("/src/sandbox/{name}")
+def source(name: str):
+    return FileResponse(SOURCES / name, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
-    def translate_path(self, path):
-        path = path.split("?")[0]
-        if path in ("/", "/attack.html"):
-            return str(ROOT / "tests" / "browser_sandbox" / "attack.html")
-        if path.startswith("/src/sandbox/"):
-            return str(FRONTEND / "src" / "sandbox" / Path(path).name)
-        return super().translate_path(path)
 
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        if self.path.split("?")[0] == "/sandbox.html":
-            if "--meta-only" not in sys.argv:
-                for name, value in sandbox_headers().items():
-                    self.send_header(name, value)
-        else:
-            self.send_header("X-Frame-Options", "DENY")
-        super().end_headers()
+@router.api_route("/probe{rest:path}", methods=["GET", "POST"])
+def probe(request: Request):
+    hits.append(str(request.url))
+    # Open to every page, so that only the sandbox's own policy can stop a request.
+    return Response("self.leaked = true;", media_type="text/javascript", headers={"Access-Control-Allow-Origin": "*"})
 
-    def log_message(self, *args):
-        pass
 
+@router.get("/hits")
+def list_hits():
+    return hits
+
+
+@router.post("/results")
+async def store_results(request: Request):
+    results.append(await request.json())
+
+
+@router.get("/results")
+def show_results():
+    return results
+
+
+if "--meta-only" in sys.argv:
+    @router.get("/sandbox.html")
+    def page_without_policy_header():
+        return FileResponse(routes_sandbox.PAGE, headers={"X-Frame-Options": "SAMEORIGIN"})
 
 if __name__ == "__main__":
-    print(f"http://127.0.0.1:{PORT}/ serving {WEB}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), partial(Handler, directory=str(WEB))).serve_forever()
+    port = int(next((arg for arg in sys.argv[1:] if arg.isdigit()), 5192))
+    api.jobs.handler = answer
+    api.app.router.routes[:0] = router.routes  # before the app's own routes
+    uvicorn.run(api.app, host="127.0.0.1", port=port, log_level="warning", loop="asyncio")

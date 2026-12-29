@@ -74,6 +74,22 @@ _RESERVED = frozenset(
 _INTEGER = re.compile(r"-?(?:0|[1-9][0-9]{0,17})")
 _REAL = re.compile(r"-?(?:(?:0|[1-9][0-9]{0,14})(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-][0-9]{1,3})?")
 
+# With thousands marks, also the Indian way: 1,200.50 and 12,34,567.
+_GROUPED = re.compile(
+    r"-?(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]*)?"
+)
+_AMOUNT = re.compile(r"(-?)([$€£¥₹]?) ?([0-9.,eE+-]+) ?([$€£¥₹%]?)")  # sign, unit, number, unit
+_SWAP_MARKS = str.maketrans(",.", ".,")
+_EMPTY_MARKS = frozenset({"n/a", "na", "#n/a", "nan", "null", "none", "-", "--", "–", "—"})
+# Text that a person reads as a number: Rs. 100, (100), 5 kg, 007. Spaces are taken out first.
+_LOOKS_NUMERIC = re.compile(
+    r"[-+(]*(?:rs\.?|inr|usd|eur|gbp|[$€£¥₹])?[-+(]*\.?[0-9][0-9.,']*(?:e[+-]?[0-9]+)?[)%$€£¥₹-]*[a-z]{0,3}\.?",
+    re.IGNORECASE,
+)
+_SEPARATOR_LINE = re.compile(r'"?sep=([,;\t|])"?[ \t]*(?:\r\n|\r|\n|$)', re.IGNORECASE)
+_LOADER_VERSION = 2  # raise it when the same file would load differently, so saved tables are made again
+_MAX_WARNINGS = 10
+
 _TOKEN = re.compile(
     r"""--[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/)?|"(?:[^"]|"")*"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\[[^\]]*\]"""
     r"""|[\w$\x80-\U0010ffff]+|\S"""
@@ -88,7 +104,7 @@ class TableError(PolicyDenied):
 class Table:
     database: str
     name: str
-    columns: tuple[dict, ...]  # {"name", "original", "type"}
+    columns: tuple[dict, ...]  # {"name", "original", "type"}, and "note" when the values need a warning
     rows: int
 
 
@@ -102,21 +118,20 @@ def load_table(path: str | os.PathLike, *, owner: str) -> Table:
     try:
         with open(path, "rb") as file:
             status = os.fstat(file.fileno())
-            stamp = f"{status.st_size}:{status.st_mtime_ns}"
+            stamp = f"{_LOADER_VERSION}:{status.st_size}:{status.st_mtime_ns}"
             known = _known(database, source, stamp)
             if known:
                 return known
             data = file.read(MAX_FILE_BYTES + 1)
     except OSError:
         raise TableError("The file could not be read.") from None
-    header, rows = _parse(data, source)
-    names = _unique_names(header, "column")
-    columns = tuple(
-        {"name": name, "original": original[:80], "type": _convert(rows, index)}
-        for index, (name, original) in enumerate(zip(names, header))
-    )
+    separator, header, rows = _parse(data, source)
+    columns = []
+    for index, (name, original) in enumerate(zip(_unique_names(header, "column"), header)):
+        kind, note = _convert(rows, index, separator)
+        columns.append({"name": name, "original": original[:80], "type": kind, **({"note": note} if note else {})})
     try:
-        return _store(database, source, stamp, columns, rows)
+        return _store(database, source, stamp, tuple(columns), rows)
     except sqlite3.Error:
         raise TableError("The table could not be saved.") from None
 
@@ -139,7 +154,8 @@ def _own_file(path: str | os.PathLike, owner: str) -> str:
     return path
 
 
-def _parse(data: bytes, source: str) -> tuple[list[str], list[list]]:
+def _parse(data: bytes, source: str) -> tuple[str, list[str], list[list]]:
+    """Separator, column titles and rows."""
     if source.lower().endswith((".xlsx", ".xls")) or data.startswith(b"PK\x03\x04"):
         raise TableError("Excel files are not supported. Save the sheet as CSV and add that file.")
     if not source.lower().endswith(".csv"):
@@ -156,17 +172,23 @@ def _parse(data: bytes, source: str) -> tuple[list[str], list[list]]:
             text = data.decode("cp1252", errors="replace")  # what Excel writes on Western Windows
     if "\0" in text:
         raise TableError("The file is not a text file.")
-    text = text.lstrip()
-    if not text:
-        raise TableError("The file is empty.")
 
-    # The separator that splits the first line into the most fields. A comma wins a tie.
-    first = text.splitlines()[0]
+    # Excel can name the separator in a line above the titles. Otherwise it is the one that splits the first line
+    # into the most fields, and a comma wins a tie. That line keeps its leading tab: it stands for an empty title.
+    named = _SEPARATOR_LINE.match(text)
+    if named:
+        text = text[named.end():]
+    first = next((line for line in text.splitlines() if line.strip()), "")
     rows: list[list] = []
     cells = width = 0
+    line = 1 + bool(named)  # where the next row starts
     try:
-        separator = max(",;\t|", key=lambda mark: len(next(csv.reader([first], delimiter=mark))))
-        for row in csv.reader(io.StringIO(text, newline=""), delimiter=separator):
+        separator = named[1] if named else max(
+            ",;\t|", key=lambda mark: len(next(csv.reader([first], delimiter=mark, skipinitialspace=True), [])))
+        # strict: otherwise a quotation mark that is never closed takes all following rows into one cell.
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator, skipinitialspace=True, strict=True)
+        for row in reader:
+            line = reader.line_num + 1 + bool(named)
             if not any(cell and not cell.isspace() for cell in row):
                 continue
             rows.append(row)
@@ -181,27 +203,68 @@ def _parse(data: bytes, source: str) -> tuple[list[str], list[list]]:
             if sum(map(len, row)) * 4 > MAX_ROW_BYTES and sum(len(cell.encode()) for cell in row) > MAX_ROW_BYTES:
                 raise TableError("A row holds too much text.")
     except csv.Error:
-        raise TableError("The file is not a valid CSV file.") from None
+        raise TableError(f"The CSV file is not valid near line {line}. A quotation mark may be missing or "
+                         "not closed there.") from None
     if not rows:
         raise TableError("The file is empty.")
     for row in rows:
         row.extend([""] * (width - len(row)))
-    return [" ".join(cell.split()) for cell in rows[0]], rows[1:]
+    return separator, [" ".join(cell.split()) for cell in rows[0]], rows[1:]
 
 
-def _convert(rows: list[list], index: int) -> str:
-    """Pick the narrowest type that fits the whole column and convert its cells in place. Blank cells become NULL."""
-    filled = [cell.strip() for row in rows if (cell := row[index]) and not cell.isspace()]
-    if filled and all(map(_INTEGER.fullmatch, filled)):
-        kind, convert = "INTEGER", int
-    elif filled and all(_REAL.fullmatch(cell) and math.isfinite(float(cell)) for cell in filled):
-        kind, convert = "REAL", float
-    else:
-        kind, convert = "TEXT", str
-    for row in rows:
-        cell = row[index]
-        row[index] = convert(cell) if cell and not cell.isspace() else None
-    return kind
+def _convert(rows: list[list], index: int, separator: str) -> tuple[str, str]:
+    """Give the whole column one type and convert its cells in place. Returns the type and a note, often empty."""
+    cells = [row[index].strip() for row in rows]
+    given = [cell for cell in cells if cell and cell.lower() not in _EMPTY_MARKS]
+    numbers, note = _read_numbers(given, separator)
+    if numbers:
+        marks = sum(map(bool, cells)) - len(given)
+        if marks:
+            note.append(f"cells counted as empty (N/A and similar): {marks}")
+        values = iter(numbers)
+        for row, cell in zip(rows, cells):
+            row[index] = next(values) if cell and cell.lower() not in _EMPTY_MARKS else None
+        return "INTEGER" if isinstance(numbers[0], int) else "REAL", "; ".join(note)
+
+    for row, cell in zip(rows, cells):
+        row[index] = cell or None
+    if any(len(cell) < 40 and _LOOKS_NUMERIC.fullmatch("".join(cell.split())) for cell in given):
+        return "TEXT", ("WARNING: holds text that looks like numbers but has no single clear number format. "
+                        "Sums, averages, sorting and comparing with a number give WRONG results")
+    return "TEXT", ""
+
+
+def _read_numbers(cells: list[str], separator: str) -> tuple[list, list[str]]:
+    """The cells as numbers, if all of them share one format that can be read in one way only. Otherwise nothing."""
+    parts = [_AMOUNT.fullmatch(cell) for cell in cells]
+    if not parts or not all(parts):
+        return [], []
+    units = {part[2] + part[4] for part in parts}
+    if len(units) > 1 or len(unit := units.pop()) > 1:
+        return [], []
+    texts = [part[1] + part[3] for part in parts]
+    point, comma = _fit(texts), _fit([text.translate(_SWAP_MARKS) for text in texts])
+    has_comma, has_point = (any(mark in text for text in texts) for mark in ",.")
+    if point and comma and point != comma:
+        # 1,234 is 1234 or 1.234. Only 1.234 in a file without decimal commas is clear: programs write it that way.
+        if has_comma or separator == ";":
+            return [], []
+    elif comma and not point:
+        # In a comma file "1,2" may as well be a list of two things.
+        if separator == "," and not (has_comma and has_point):
+            return [], []
+        return comma, ["read with a decimal comma", *([f"unit {unit}"] if unit else [])]
+    return point, [f"unit {unit}"] if unit else []
+
+
+def _fit(texts: list[str]) -> list:
+    """All texts as int or all as float, with a decimal point and optional thousands commas, or an empty list."""
+    texts = [text.replace(",", "") if _GROUPED.fullmatch(text) else text for text in texts]
+    if all(map(_INTEGER.fullmatch, texts)):
+        return list(map(int, texts))
+    if all(_REAL.fullmatch(text) and math.isfinite(float(text)) for text in texts):
+        return list(map(float, texts))
+    return []
 
 
 def _unique_names(titles: Iterable[str], fallback: str, taken: Iterable[str] = ()) -> list[str]:
@@ -267,7 +330,11 @@ def _refresh(database: str, owner: str) -> None:
 # ----------------------------------------------------------------- querying
 
 def query(database: str | os.PathLike, sql: str, parameters: Sequence | Mapping = ()) -> dict:
-    """Run one SELECT on a file made by `load_table`. Returns columns, rows and whether anything was cut off."""
+    """
+    Run one SELECT on a file made by `load_table`. Returns columns, rows and whether anything was cut off.
+
+    "warnings" comes first, and only when the query uses a column whose numbers were unclear or needed converting.
+    """
     _check_text(sql)
     if not _one_query.acquire(timeout=_MAX_WAIT):
         raise TableError("Other queries are still running. Try again in a moment.")
@@ -277,9 +344,15 @@ def query(database: str | os.PathLike, sql: str, parameters: Sequence | Mapping 
         with closing(sqlite3.connect(Path(os.path.abspath(database)).as_uri() + "?mode=ro", uri=True)) as connection:
             connection.execute("PRAGMA query_only = ON")
             connection.execute("PRAGMA trusted_schema = OFF")
-            tables = {name for (name,) in connection.execute("SELECT name FROM _tables")}
-            _restrict(connection, tables, sql, deadline)
-            return _collect(connection.execute(sql, parameters))
+            tables = {name: {column["name"]: column.get("note") for column in json.loads(columns)}
+                      for name, columns in connection.execute("SELECT name, columns FROM _tables")}
+            warnings: dict[str, None] = {}  # a set that keeps its order
+            _restrict(connection, tables, sql, deadline, warnings)
+            cursor = connection.execute(sql, parameters)
+            shown = list(warnings)[:_MAX_WARNINGS]
+            if len(warnings) > len(shown):
+                shown.append(f"{len(warnings) - len(shown)} more columns have warnings, see describe_table.")
+            return {**({"warnings": shown} if shown else {}), **_collect(cursor)}
     except (sqlite3.Error, sqlite3.Warning, ValueError, OverflowError, MemoryError) as error:
         raise TableError(_explain(error, deadline)) from None
     finally:
@@ -315,7 +388,9 @@ def _check_text(sql: str) -> None:
         raise TableError("The query is too complex. Use fewer nested SELECTs.")
 
 
-def _restrict(connection: sqlite3.Connection, tables: set[str], sql: str, deadline: float) -> None:
+def _restrict(connection: sqlite3.Connection, tables: Mapping[str, Mapping[str, str | None]], sql: str,
+              deadline: float, warnings: dict[str, None]) -> None:
+    """Limit the connection. `tables` maps table to column to note. Notes of the columns in use go to `warnings`."""
     if hasattr(connection, "setlimit"):  # Python 3.11
         for limit, value in (
             (sqlite3.SQLITE_LIMIT_LENGTH, _MAX_VALUE),
@@ -344,6 +419,10 @@ def _restrict(connection: sqlite3.Connection, tables: set[str], sql: str, deadli
         elif action == sqlite3.SQLITE_READ:
             # An empty column means "only counts rows". SQLite reports that for a WITH name too.
             allowed = first.lower() in tables or (second == "" and _is_with_name(first, sql))
+            # SQLite reports every column that is used, also through *, an alias or a WITH.
+            if note := tables.get(first.lower(), {}).get(second):
+                warnings[note.replace("holds", f"{second} holds", 1) if note.startswith("WARNING")
+                         else f"{second}: {note}"] = None
         elif action == sqlite3.SQLITE_FUNCTION:
             # One row can run every call in the text before the clock is looked at again, so their number is limited.
             calls += 1

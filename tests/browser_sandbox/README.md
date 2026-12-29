@@ -1,11 +1,12 @@
 # Python sandbox attack page
 
-`attack.html` runs normal Python and attacks through the real `runPython`, in a real browser.
+`attack.html` runs normal Python and attacks through the real `runPython`, in a real browser, against the real app
+with a throwaway database and a fake model (`server.py`).
 
-1. `npm run build` in `frontend-react` (without a build the server uses `public/`).
-2. `python tests/browser_sandbox/server.py [port]`, then open http://127.0.0.1:5192/ and wait for "Finished".
-   It takes about two minutes. `?only=text` runs only the cases whose name contains the text.
-3. Repeat with `--meta-only`: the policy inside the page must be enough without the server's headers.
+- Build first: `npm ci && npm run build` in `frontend-react`.
+- Without a window: set `SOVEREIGN_ATTACKS=browser` and run `pytest tests/browser_sandbox`.
+- To watch: `python tests/browser_sandbox/server.py [port]`, then open http://127.0.0.1:5192/attack.html and wait for
+  "Finished", about two minutes. `?only=text` runs only the cases whose name contains the text.
 
 After changing the script in `public/sandbox.html`, put its new hash in the policy of that page;
-`pytest tests/browser_sandbox` shows the expected value.
+`test_sandbox_files.py` shows the expected value.

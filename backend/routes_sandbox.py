@@ -1,0 +1,108 @@
+"""
+The server's part of "Run in the browser": the page Python runs in, and the block after a breach.
+
+Python itself never runs here. The browser reports a breach; from then on this user stays blocked, also after a
+reload or on another device, until they click "Allow again". Only the reason is kept, never code or output.
+"""
+
+import sqlite3
+import threading
+import time
+from collections import defaultdict, deque
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from backend import audit
+from backend.contracts import AuditUnavailable
+from backend.db import DEFAULT_DB_PATH
+
+PAGE = Path(__file__).resolve().parent.parent / "frontend-react" / "dist" / "sandbox.html"
+
+# A breach is logged only when it blocks, and blocking again needs an "Allow again". Limiting that click
+# therefore limits the log, and a breach itself never has to be turned away.
+MAX_ALLOWS_PER_HOUR = 20
+
+router = APIRouter()
+_allows: dict[str, deque] = defaultdict(deque)
+_lock = threading.Lock()
+
+
+class Violation(BaseModel):
+    reason: Literal["timeout", "memory", "output", "violation", "malformed"]
+
+
+def _connect() -> closing[sqlite3.Connection]:
+    return closing(sqlite3.connect(DEFAULT_DB_PATH, timeout=30, isolation_level=None))  # each statement is saved
+
+
+with _connect() as _connection:
+    _connection.execute(
+        "CREATE TABLE IF NOT EXISTS sandbox_blocks (username TEXT PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL)")
+
+
+def _state(username: str) -> dict:
+    with _connect() as connection:
+        row = connection.execute("SELECT reason FROM sandbox_blocks WHERE username = ?", (username,)).fetchone()
+    return {"user": username, "blocked": row[0] if row else ""}
+
+
+@router.get("/sandbox.html", include_in_schema=False)
+def sandbox_page():
+    """The only page that may be framed, and only by this app. Its own policy forbids every connection."""
+    if not PAGE.is_file():
+        raise HTTPException(status_code=404, detail="The web app is not built")
+    policy = PAGE.read_text(encoding="utf-8").split('http-equiv="Content-Security-Policy" content="', 1)[1].split('"', 1)[0]
+    return FileResponse(PAGE, headers={
+        "Content-Security-Policy": f"{policy}; frame-ancestors 'self'; sandbox allow-scripts",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Cache-Control": "no-cache",  # the page and the hash in its policy must belong together
+    })
+
+
+@router.get("/sandbox/state")
+def sandbox_state(request: Request):
+    return _state(request.state.user["username"])
+
+
+@router.post("/sandbox/violations")
+def report_violation(body: Violation, request: Request):
+    username = request.state.user["username"]
+    with _connect() as connection:
+        blocked_now = connection.execute(
+            "INSERT OR IGNORE INTO sandbox_blocks VALUES (?, ?, ?)",
+            (username, body.reason, datetime.now(timezone.utc).isoformat()),
+        ).rowcount
+    if blocked_now:
+        _record("sandbox.breach", username, "refused", body.reason)  # if this fails, the block stays
+    return _state(username)
+
+
+@router.post("/sandbox/allow")
+def allow_again(request: Request):
+    username = request.state.user["username"]
+    with _lock:
+        reason = _state(username)["blocked"]
+        if reason:
+            recent, now = _allows[username], time.monotonic()
+            while recent and recent[0] < now - 3600:
+                recent.popleft()
+            if len(recent) >= MAX_ALLOWS_PER_HOUR:
+                raise HTTPException(status_code=429, detail="Python was stopped too often. Try again in an hour.")
+            _record("sandbox.allow", username, "allowed", reason)  # if this fails, the block stays
+            recent.append(now)
+            with _connect() as connection:
+                connection.execute("DELETE FROM sandbox_blocks WHERE username = ?", (username,))
+    return _state(username)
+
+
+def _record(event: str, username: str, outcome: str, reason: str) -> None:
+    try:
+        audit.record(event, actor=username, outcome=outcome, target="browser", reason=reason)
+    except AuditUnavailable as error:
+        raise HTTPException(status_code=503, detail="The audit log cannot be written. Python stays blocked.") from error
