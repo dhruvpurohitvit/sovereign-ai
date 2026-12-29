@@ -106,7 +106,8 @@ export default function WebPanel({ sessionId, onSession, refresh }) {
   return (
     <section className="web-panel" aria-label="Web search">
       {chat.restricted && <p className="notice">{chat.restricted}</p>}
-      <Results entries={chat.entries} canAsk={status.on} onOpen={(url) => propose("fetch", url)} />
+      {/* An "agent" entry only marks the chat; it holds no text. */}
+      <Results entries={chat.entries.filter((entry) => entry.kind !== "agent")} canAsk={status.on} onOpen={(url) => propose("fetch", url)} />
       {error && <p className="notice error" role="alert">{error}</p>}
       {status.on && chat.waiting.map((waiting) => waiting.id !== proposal?.id && (
         <p key={waiting.id} className="row-actions">

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import ToolSteps from "../agents/ToolSteps";
 import CodeBlock from "../sandbox/CodeBlock";
 import { looksLikePython, splitAnswer } from "../sandbox/codeBlocks";
 
@@ -15,6 +16,7 @@ function Message({ message, sessionId }) {
             : <div key={index}>{part.text}</div>
         ))}
       </div>
+      <ToolSteps steps={message.toolSteps} />
       {message.attachment && <small className="file-pill">📎 {message.attachment}</small>}
       {message.selectedModel && <small className="model-chip">{message.selectedModel}</small>}
       {generatedCode && generatedCode.trim() !== (message.content || "").trim() && (
