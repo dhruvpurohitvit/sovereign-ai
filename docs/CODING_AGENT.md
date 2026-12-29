@@ -62,6 +62,9 @@ Tested here with a small Python program in `backend/isolation.py`:
 | Windows 11 | Works, while the computer's own ports stay unreachable. OpenCode and a bridge could work |
 | Linux (Ubuntu in WSL 2) | "Network is unreachable": the isolation has no loopback at all. OpenCode's two processes could not talk to each other |
 
+Git itself does not run isolated on every Windows: on GitHub's Windows Server machines it cannot open the NUL device
+there, so `sovereign code` says so and does not start. Windows 11 works. Windows 10 is not tested.
+
 ### Choices for the owner
 
 - **A. Throwaway copy (recommended).** OpenCode gets a second copy that it may write. After each answer the adapter

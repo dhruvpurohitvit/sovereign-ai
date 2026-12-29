@@ -127,6 +127,14 @@ def _find_program(name: str, avoid: Path) -> str | None:
     return None
 
 
+def _git_program(avoid: Path) -> str:
+    git = _find_program("git", avoid)
+    if not git:
+        raise CodingError("Git is not installed. Get it from https://git-scm.com")
+    inner = Path(git).parent.parent / "mingw64" / "bin" / "git.exe"  # cmd\git.exe only starts this one
+    return str(inner if inner.is_file() else os.path.realpath(git))
+
+
 # --------------------------------------------------------------- repository
 
 class Repository:
@@ -136,11 +144,7 @@ class Repository:
         self.folder = Path(os.path.realpath(folder))
         self.git_folder = self.folder / ".git"
         self._check()
-        git = _find_program("git", self.folder)
-        if not git:
-            raise CodingError("Git is not installed. Get it from https://git-scm.com")
-        inner = Path(git).parent.parent / "mingw64" / "bin" / "git.exe"  # cmd\git.exe only starts this one
-        self._program = str(inner if inner.is_file() else os.path.realpath(git))
+        self._program = _git_program(self.folder)
         self.branch = f"sovereign-code-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
         self.commits = 0
         self.root = private / "copy"
@@ -182,6 +186,8 @@ class Repository:
             except BaseException:
                 child.kill()
                 raise
+        if child.returncode and b"could not open '/dev/null'" in error:
+            raise IsolationError("Git cannot run isolated on this version of Windows, so the coding agent cannot be used")
         if child.returncode:
             raise CodingError(f"Git could not {args[0]}: {visible(error.decode('utf-8', 'replace').strip())[-300:]}")
         return out
@@ -576,7 +582,7 @@ class Session:
         if os.path.isabs(command):
             program = command
         elif "/" in command or "\\" in command:
-            program = str(cwd / self.repository.locate(str(cwd / command)))
+            program = str(root / self.repository.locate(str(cwd / command)))
         else:
             program = _find_program(command, self.repository.folder)
         if not program or not os.path.isfile(program):
@@ -617,11 +623,14 @@ class Session:
             reader.start()
             deadline = time.monotonic() + COMMAND_SECONDS
             try:
-                while reader.is_alive() and time.monotonic() < deadline:
+                # Both: a program can close its output and go on, or end and leave another one writing.
+                while (reader.is_alive() or child.poll() is None) and time.monotonic() < deadline:
                     reader.join(0.2)
-                stopped = reader.is_alive()
+                    if not reader.is_alive() and child.poll() is None:
+                        time.sleep(0.05)
+                stopped = reader.is_alive() or child.poll() is None
             finally:
-                child.kill() if reader.is_alive() else None
+                child.kill() if reader.is_alive() or child.poll() is None else None
             reader.join()
             code = child.wait()
         return {"output": kept.decode("utf-8", "replace"), "truncated": total > len(kept),
