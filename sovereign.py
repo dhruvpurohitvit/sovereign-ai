@@ -19,6 +19,7 @@ Other commands:
     python sovereign.py stop              stop it
     python sovereign.py setup             install or update only, do not start
     python sovereign.py autostart on|off  start with the computer (no window)
+    python sovereign.py code <folder> --agent <program>   a coding agent that asks before every change
 
 Options: --skip-models  --no-window  --port 8000  --internet / --no-internet
 
@@ -1049,14 +1050,16 @@ def setup(args, config: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Install, start and control Sovereign AI")
     parser.add_argument("command", nargs="?", default="start",
-                        choices=["start", "setup", "run", "open", "stop", "status", "autostart"])
-    parser.add_argument("value", nargs="?", help="on/off for autostart")
+                        choices=["start", "setup", "run", "open", "stop", "status", "autostart", "code"])
+    parser.add_argument("value", nargs="?", help="on/off for autostart, the folder for code")
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--skip-models", action="store_true", help="do not download models now")
     parser.add_argument("--no-window", action="store_true", help="do not open the app window")
     parser.add_argument("--internet", dest="internet", action="store_true", default=None,
                         help="let friends on other networks connect (Tailscale Funnel)")
     parser.add_argument("--no-internet", dest="internet", action="store_false")
+    parser.add_argument("--agent", nargs=argparse.REMAINDER,
+                        help="for code, and last: a program that speaks the Agent Client Protocol, and its arguments")
     args = parser.parse_args()
 
     config = load_config()
@@ -1083,6 +1086,12 @@ def main() -> None:
     if args.command == "autostart":
         set_autostart(args.value != "off")
         return say(f"Start with the computer: {'on' if autostart_enabled() else 'off'}")
+    if args.command == "code":
+        try:
+            from backend import coder
+        except ImportError as error:
+            fail(f"Sovereign is not set up yet ({error}). Run:  python sovereign.py setup")
+        sys.exit(coder.main(args.value, args.agent))
     if args.command == "run":
         return supervise(port)
     if args.command == "open":  # the desktop icon: start quietly if needed, then open
