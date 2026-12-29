@@ -51,6 +51,7 @@ DEFAULT_SETTINGS = {
     "run_code": "docker",
     "docker_languages": ["python", "javascript", "java", "c"],
     "start_docker": False,  # until the owner has pressed the switch
+    "voice": False,  # see speech.py
 }
 
 PRIVACY_TEXT = {

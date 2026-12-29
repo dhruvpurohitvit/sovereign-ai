@@ -1,4 +1,5 @@
 import ToolsPicker from "../agents/ToolsPicker";
+import VoiceSwitch from "../voice/VoiceSwitch";
 
 // The message box with its attachment, "think deeply" and cancel controls.
 export default function Composer(props) {
@@ -60,6 +61,7 @@ export default function Composer(props) {
           />
           🧠 Think deeply
         </label>
+        <VoiceSwitch voice={props.voice} />
         <ToolsPicker value={props.agent} onChange={props.setAgent} />
         {canCancel && (
           <button type="button" className="text-button" onClick={onCancel}>

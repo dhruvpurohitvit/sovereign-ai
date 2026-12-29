@@ -14,7 +14,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 4 | Sandboxed Python without Docker | Built and attacked in a real browser. Ready for review when CI is green |
 | 5 | Optional web search | Built, off until a provider and a confinement are chosen. No real search was made |
 | 6 | Local coding agent | Our side is built and tested with a stand-in agent. OpenCode does not fit the rules as it is: [CODING_AGENT.md](CODING_AGENT.md). No packet capture |
-| 7 | Voice and desktop | Tools page, MCP servers, emergency stop, and desktop control on Windows: one switch, allowed apps only, asks before risky or all actions, and a separate Chrome with an empty profile. **No voice** |
+| 7 | Voice and desktop | Tools page, MCP servers, emergency stop, and desktop control on Windows: one switch, allowed apps only, asks before risky or all actions, and a separate Chrome with an empty profile. Voice on Windows, off by default |
 | 8 | Organisation readiness | Audit log, roles, retention, encrypted backup and the Privacy Proof page are built. The offline bundle was tried with stand-in packages only |
 | 9 | Basic and Full set-up: Docker and PostgreSQL by button | Built: the Set-up page moves the data to PostgreSQL and back, opens Docker and downloads only the chosen languages. Opening a closed Docker was tested only with a stand-in: [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
 
@@ -178,6 +178,9 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 ### Phase 7: voice and desktop
 - Speech works offline on the CPU. Only allowed apps and chosen folders or windows can be reached. The emergency stop works during any action.
 
+- Voice, 29 December 2026: whisper.cpp 1.9.2 with `small.en`, on the CPU without network. Two sentences made by the voice of Windows were
+  understood and sent in about 3 s each: a question was answered and read aloud, and an order pressed 12 + 30 in the real Calculator. Not
+  tried with a person, a real microphone or noise.
 - Desktop control in everyday apps, 29 December 2026, `qwen3:8b`, one pass each, after fixes made on these same apps: Calculator (sums,
   square root), Notepad (type, read) and Spotify (search, play the song asked for, pause) worked. Spotify requests took 2 to 8 s
   with the app open and the model loaded. A sum's result is checked against the window, because the model once invented one.

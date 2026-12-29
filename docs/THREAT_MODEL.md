@@ -146,7 +146,18 @@ Off until the owner turns the switch on, which is nothing but the grants for its
   named it, anything else becomes a search. Addresses of this computer and network are refused in the address, in links, and by Chrome's own host
   rules (tested, the last one in a real Chrome). A public name whose DNS entry points into the network is not caught by them. Links to public sites are pressed unasked, other buttons of a page never.
 
-**What remains:** words for a search go to DuckDuckGo without the filter of threat 3, because the user wrote them. Chrome itself can contact Google, and whoever signs in there gives the agent that sign-in.
+### 4c. Voice
+
+Off until the owner turns it on, off in Confidential, not for guests (`backend/speech.py`, tested).
+
+- **Your voice leaves the computer:** the speech program runs without any network, gets the sound through a pipe and may write nowhere. The log
+  holds that something was said, not what. The answer is read only by a voice the browser reports as local.
+- **A changed program:** what is downloaded must have the SHA-256 written in the code, otherwise it is thrown away.
+- **Somebody else in the room, a video or the answer itself speaks:** this can send a message, as if typed. It can use an allowed app for the
+  actions that need no question, and nothing more: a question is answered by a click only, and nothing is heard while an answer is made or read.
+- **A hostile recording:** only 16 kHz mono sound of up to one minute is taken, and it gets a header made by Sovereign.
+
+**What remains in desktop control:** words for a search go to DuckDuckGo without the filter of threat 3, because the user wrote them. Chrome itself can contact Google, and whoever signs in there gives the agent that sign-in.
 A link's address can carry something the page chose, but not the user's data. An allowed app that is closed is opened when the user names it, and it is not confined. It has its own network access, files and "Open" window; Sovereign's firewall does not cover it. An app
 names its own buttons, so a hostile one can mislead the person who clicks "Allow". An action already sent to an app cannot be recalled by the stop.
 

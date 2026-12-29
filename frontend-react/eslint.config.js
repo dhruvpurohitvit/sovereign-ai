@@ -10,6 +10,12 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       globals: {
+        AudioContext: "readonly",
+        clearInterval: "readonly",
+        setInterval: "readonly",
+        Blob: "readonly",
+        navigator: "readonly",
+        SpeechSynthesisUtterance: "readonly",
         AbortController: "readonly",
         document: "readonly",
         Event: "readonly",

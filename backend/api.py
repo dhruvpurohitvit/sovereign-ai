@@ -55,6 +55,7 @@ from backend.routes_sandbox import router as sandbox_router
 from backend.routes_tools import router as tools_router
 from backend.routes_setup import router as setup_router
 from backend.routes_store import router as store_router
+from backend.speech import router as voice_router
 from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -86,14 +87,14 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
-    "/privacy", "/web", "/sandbox", "/tools", "/table-examples",
+    "/privacy", "/web", "/sandbox", "/tools", "/table-examples", "/voice",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
 # firewall (backend/egress.py), so only the owner may start them.
 OWNER_ONLY_PREFIXES = ("/tools", "/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
 # Guests may not manage models or look at the machine.
-NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/models/presets", "/system", "/sentry")
+NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/models/presets", "/system", "/sentry", "/voice")
 if os.getenv("SOVEREIGN_EXPOSE_DOCS", "false").lower() == "true":
     PUBLIC_API_PATHS |= {"/docs", "/openapi.json", "/redoc"}
 
@@ -264,6 +265,7 @@ app.include_router(tools_router)
 app.include_router(store_router)
 app.include_router(proof_router)
 app.include_router(setup_router)
+app.include_router(voice_router)
 
 
 class LoginRequest(BaseModel):

@@ -45,6 +45,7 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 - **Chat with routing to the right model.** General questions, code and images each go to a model suited to them (see [Models](#models)).
 - **Document Q&A (RAG).** Upload PDF, TXT or Markdown; it is chunked, embedded locally and searched for every question, only within your own documents.
 - **Apps and Chrome (Windows, Personal profile, off by default).** The owner can let the AI press buttons in allowed apps and in a separate Chrome. See the [user guide](docs/USER_GUIDE.md#11-let-the-ai-use-an-app-such-as-spotify).
+- **Voice (Windows, Personal profile, off by default).** Speak instead of typing and hear the answer. Your voice becomes text on this computer, in a program without network. See the [user guide](docs/USER_GUIDE.md#speak-instead-of-typing).
 - **Vision.** Photos, screenshots and scanned PDFs go to a vision model. On a phone, the **Camera** button opens the camera directly.
 - **Code generation and execution** in a network-isolated Docker sandbox, with automatic error correction.
 - **File generation.** Ask for a Word document, a PowerPoint deck or a CSV and download it.
@@ -83,7 +84,7 @@ sovereign full
 ```
 
 It downloads the closed boxes in which Docker runs Python, JavaScript, Java and C (about 3 GB; `sovereign full python` takes only Python), asks once for the password of PostgreSQL, and moves all
-data there. `sovereign basic` moves it back. Until the pull requests are merged this is on the branch `phase-9-basic-and-full`. How it works, step by step: [docs/BASIC_AND_FULL.md](docs/BASIC_AND_FULL.md).
+data there. `sovereign basic` moves it back. How it works, step by step: [docs/BASIC_AND_FULL.md](docs/BASIC_AND_FULL.md).
 
 <details>
 <summary>Without the one-line setup</summary>

@@ -144,6 +144,19 @@ It uses a **separate** Chrome window with an empty profile. It has none of your 
 - "First result" can be an advertisement.
 - If you sign in to a site in that window, the AI can use that sign-in too. Better not.
 
+### Speak instead of typing
+
+Only on Windows and in the *Personal* profile ([how](SETUP.md#choose-the-profile)). Guests cannot use it. English only.
+
+1. **Set-up → Voice**: press the switch. The first time it downloads a speech program and its model, about 198 MB. *You see* **Ready**.
+2. In the **Workbench** press **Voice** in the message box and allow the microphone. *You see* **Listening**.
+3. Speak, then pause for a second. Your words appear in the chat as a sent message, and the answer is read aloud. While it works or reads, it does not listen.
+4. Name an app you have allowed, such as *Search Spotify for Yellow by Coldplay and play it*, and Sovereign uses that app, in a new chat.
+   Risky actions still wait for your click on **Allow once**. You cannot allow anything by voice.
+5. Press **Voice** again to stop listening.
+
+Every sentence is sent as it was understood, without a second look, so check what it wrote. On a phone it needs the https address, because browsers give the microphone to no other page.
+
 ## 13. The emergency stop
 
 While a tool program or app control runs, *you see* a bar at the top with **Stop all tools now**. It ends isolated programs and app control, and nothing new

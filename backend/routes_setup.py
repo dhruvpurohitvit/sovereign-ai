@@ -14,7 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
-from backend import audit, code_runner, move, store
+from backend import audit, code_runner, move, speech, store
 from backend.contracts import AuditUnavailable
 from backend.routes_store import needs
 
@@ -36,6 +36,10 @@ class Code(BaseModel):
 
 
 class Language(BaseModel):
+    on: bool
+
+
+class Voice(BaseModel):
     on: bool
 
 
@@ -91,6 +95,7 @@ def read_setup(request: Request, _user: str = needs("settings.manage")):
         "code": {**code, "docker": docker,
                  "languages": code_runner.languages(code["docker_languages"], docker == "running")},
         "runs": code_runner.recent_runs(),
+        "voice": speech.state(),
     }
 
 
@@ -144,6 +149,17 @@ def choose_code(body: Code, user: str = needs("settings.manage")):
     _save(user, run_code=body.run_code, start_docker=body.run_code == "docker")
     problem = code_runner.open_docker() if body.run_code == "docker" else ""
     return {"problem": problem}
+
+
+@router.post("/voice")
+def choose_voice(body: Voice, user: str = needs("settings.manage")):
+    """Switching it on downloads the speech program and its model when they are not here yet."""
+    if body.on and (reason := speech.refusal()):
+        raise HTTPException(status_code=422, detail=reason)
+    _save(user, voice=body.on)
+    if body.on and not speech.ready():
+        speech.download(actor=user)
+    return speech.state()
 
 
 @router.post("/languages/{language}")
