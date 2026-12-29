@@ -12,6 +12,7 @@ import Projects from "./features/projects/Projects";
 import SettingsPage from "./features/settings/SettingsPage";
 import Status from "./features/status/Status";
 import WebIndicator from "./features/web/WebIndicator";
+import ProofPage from "./features/proof/ProofPage";
 import StopBar from "./features/tools/StopBar";
 import ToolsPage from "./features/tools/ToolsPage";
 
@@ -30,7 +31,7 @@ const navItemsFor = (role) => [
   ...(role === "owner" ? [["models", "Model hub"]] : []),
   ["projects", "Projects"],
   ["devices", "Phone & devices"],
-  ...(role === "owner" ? [["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"]] : []),
+  ...(role === "owner" ? [["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"], ["proof", "Proof"]] : []),
   ...(role === "guest" ? [] : [["status", "System status"]]),
   ["settings", "Settings"],
 ];
@@ -225,6 +226,7 @@ export default function App() {
       {page === "host" && role === "owner" && <HostPage />}
       {page === "tools" && role === "owner" && <ToolsPage />}
       {page === "data" && role === "owner" && <DataPage />}
+      {page === "proof" && role === "owner" && <ProofPage />}
       {page === "projects" && <Projects />}
       {page === "status" && role !== "guest" && <Status />}
       {page === "devices" && <DevicesPage />}
