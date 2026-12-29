@@ -88,6 +88,7 @@ class JobQueue:
         self._stopping = False
         self._live: dict[str, _Live] = {}
         self._live_lock = threading.Lock()
+        self._stops: dict[str, Callable[[], None]] = {}  # running jobs that can be stopped
         self._threads: list[threading.Thread] = []
         self._init_db()
 
@@ -281,7 +282,10 @@ class JobQueue:
         return order
 
     def cancel(self, job_id: str, user_id: str) -> bool:
-        """Cancel a job that has not started. A running job cannot be interrupted safely."""
+        """
+        Cancel a job that has not started, or ask a running one to stop. The second works only when its handler said
+        how, by calling job["on_cancel"](function), and then raises JobCancelled. Any other running job goes on.
+        """
         with self._connect() as connection:
             changed = connection.execute(
                 "UPDATE jobs SET status = 'cancelled', finished_at = ?, stage = 'Cancelled' "
@@ -290,7 +294,12 @@ class JobQueue:
             ).rowcount
         if changed:
             self._append_event(job_id, "cancelled", "Cancelled")
-        return bool(changed)
+            return True
+        stop = self._stops.get(job_id)
+        if stop is None or self.get(job_id, user_id) is None:
+            return False
+        stop()
+        return True
 
     def wait(self, job_id: str, user_id: str, timeout: float | None = None) -> dict | None:
         """Block until the job finishes (used by the synchronous /chat endpoint)."""
@@ -436,12 +445,19 @@ class JobQueue:
             else:
                 self._append_event(job_id, event_type, message)
 
+        job["on_cancel"] = lambda stop: self._stops.__setitem__(job_id, stop)
         try:
             result = self.handler(job, emit)
+        except JobCancelled:
+            self._update(job_id, status="cancelled", finished_at=_now())
+            self._append_event(job_id, "cancelled", "Cancelled")
+            return
         except Exception as error:  # the handler failed: record it, keep the worker alive
             self._update(job_id, status="error", error=str(error)[:2000], finished_at=_now())
             self._append_event(job_id, "error", f"Failed: {str(error)[:300]}")
             return
+        finally:
+            self._stops.pop(job_id, None)
         self._update(job_id, status="done", result_json=json.dumps(result, default=str), finished_at=_now())
         self._append_event(job_id, "done", "Done")
 
