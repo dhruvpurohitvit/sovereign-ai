@@ -10,7 +10,7 @@ export default function SentryBadge() {
   if (!status) return <span className="muted">Unavailable</span>;
   return (
     <div className={status.airgapped ? "secure" : "warning"}>
-      <span>{status.airgapped ? "● Secure air-gapped" : "● External traffic detected"}</span>
+      <span>{status.airgapped ? "● No outside connections" : "● External traffic detected"}</span>
       <small>{status.external_socket_count} external sockets</small>
     </div>
   );

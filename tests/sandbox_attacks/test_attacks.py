@@ -43,6 +43,7 @@ def attack(engine, monkeypatch):
     module.record = lambda event, **fields: kills.append(fields["reason"])
     monkeypatch.setitem(sys.modules, "backend.audit", module)
     monkeypatch.setattr(backend, "audit", module, raising=False)
+    monkeypatch.setattr(docker_sandbox.isolation, "stopped", lambda: False)  # it looks beside the audit log
     build = docker_sandbox._command
     monkeypatch.setattr(docker_sandbox, "_command", lambda name, *rest: names.append(name) or build(name, *rest))
 

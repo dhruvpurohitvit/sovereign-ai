@@ -213,7 +213,7 @@ def test_chat_run(agent, model, sandbox, search, chat):  # noqa: F811
         "tool_result": NOT_RUN,
         "final_output": "A contract.",
     }
-    assert "LOCAL RAG CONTEXT:\nDOC" in model.calls[0][1][0][1]
+    assert "DOC" in model.calls[0][1][1][1] and "DOC" not in model.calls[0][1][0][1]
     assert sandbox.calls == []
     assert stored(chat) == [
         ("user", "What is a lease?", None),

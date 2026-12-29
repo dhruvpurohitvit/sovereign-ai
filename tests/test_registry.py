@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import sqlite3
 import sys
 import types
 from datetime import datetime, timedelta, timezone
@@ -17,6 +16,7 @@ if importlib.util.find_spec("backend.audit") is None:  # written on another bran
     fake.record = lambda event, **fields: {}
     sys.modules["backend.audit"] = backend.audit = fake
 
+from backend import store  # noqa: E402
 from backend.contracts import (  # noqa: E402
     AuditUnavailable, Capability, PolicyDenied, Profile, SchemaInvalid, ToolContext, ToolSpec,
 )
@@ -218,7 +218,7 @@ def test_grants_do_not_override_the_policy(tools):
 def test_unreadable_grants_refuse_the_call(tools, tmp_path):
     add(tools)
     allow(tools)
-    connection = sqlite3.connect(tmp_path / "grants.db")
+    connection = store.connect(str(tmp_path / "grants.db"))
     connection.execute("DROP TABLE tool_grants")
     connection.commit()
     connection.close()
@@ -250,6 +250,14 @@ def test_no_audit_entry_no_call(tools, monkeypatch, failure):
     result = tools.call("echo", {"text": "a"}, ASHA)
     assert not result.ok and "audit" in result.error and "private" not in result.error and ran == []
     assert not tools.call("missing", {}, ASHA).ok  # a refusal stays a refusal and does not raise
+
+
+def test_the_log_names_who_took_a_grant_back_and_from_whom(tools, monkeypatch):
+    entries = []
+    monkeypatch.setattr(registry_module.audit, "record", lambda event, **fields: entries.append((event, fields)))
+    tools.revoke("asha", "echo", revoked_by="owner")
+    assert [(event, fields["actor"], fields["details"]["user"]) for event, fields in entries] == [
+        ("tool.revoke", "owner", "asha")]
 
 
 def test_without_audit_nothing_is_granted_but_a_revoke_still_works(tools, monkeypatch):

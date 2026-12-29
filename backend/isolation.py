@@ -53,6 +53,10 @@ PROBE_SECONDS = 20
 _SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64")  # Linux
 _POPEN_OPTIONS = {"stdin", "stdout", "stderr", "bufsize", "text", "encoding", "errors", "universal_newlines"}
 
+_started: list[tuple[str, subprocess.Popen]] = []  # what start() started, with the name from its spec
+_started_lock = threading.Lock()
+_stopped = False
+
 
 # ---------------------------------------------------------------- interface
 
@@ -64,19 +68,90 @@ def start(spec: ChildSpec, **popen) -> subprocess.Popen:
     """
     from backend import audit
 
+    global _started
     unknown = set(popen) - _POPEN_OPTIONS
     if unknown:  # env, creationflags, pass_fds and the like could weaken the isolation
         raise TypeError(f"isolation.start does not accept {', '.join(sorted(unknown))}")
     try:
+        _refuse_if_stopped(spec)
         prove(spec)
         # Written before the start: what cannot be recorded does not run.
         audit.record("child.start", actor="server", outcome="allowed", target=spec.name,
                      reason="the probe could not reach any network", details={"program": spec.program})
-        return _launch(spec, **popen)
+        child = _launch(spec, **popen)
+        with _started_lock:
+            _started = [(name, other) for name, other in _started if other.poll() is None] + [(spec.name, child)]
+        try:
+            _refuse_if_stopped(spec)  # again: stop_all() may have looked just before this one was on the list
+        except IsolationError:
+            child.kill()
+            child.wait()
+            raise
+        return child
     except IsolationError as error:
         audit.record("child.start", actor="server", outcome="refused", target=spec.name, reason=str(error),
                      details={"program": spec.program})
         raise
+
+
+def running() -> list[str]:
+    """The names of the programs that start() started in this process and that still run."""
+    with _started_lock:
+        return [name for name, child in _started if child.poll() is None]
+
+
+def stopped() -> bool:
+    """Whether the emergency stop is on. It is a file, so it also holds for other processes and after a restart."""
+    try:
+        os.lstat(_stop_file())
+    except FileNotFoundError:
+        return _stopped
+    except OSError:  # cannot be told
+        return True
+    return True
+
+
+def stop_all(*, actor: str) -> list[str]:
+    """The emergency stop: end every program at once, and start none until allow_again(). Returns what was ended."""
+    from backend import audit
+
+    global _stopped
+    _stopped = True  # before anything that can fail
+    saved = True
+    try:
+        _stop_file().touch()
+    except OSError:  # a full disk must not keep the programs alive
+        saved = False
+    with _started_lock:
+        ended = [(name, child) for name, child in _started if child.poll() is None]
+    for _, child in ended:
+        child.kill()
+    for _, child in ended:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.wait(5)
+    names = [name for name, _ in ended]
+    audit.record("child.stop_all", actor=actor, outcome="info", reason="emergency stop",
+                 details={"ended": names, "holds after a restart": saved})
+    return names
+
+
+def allow_again(*, actor: str) -> None:
+    """Take the emergency stop back. Nothing starts by itself."""
+    from backend import audit
+
+    global _stopped
+    audit.record("child.allow_again", actor=actor, outcome="allowed", reason="the emergency stop was taken back")
+    _stop_file().unlink(missing_ok=True)
+    _stopped = False
+
+
+def _stop_file() -> Path:
+    return _notes() / "stopped"
+
+
+def _refuse_if_stopped(spec: ChildSpec) -> None:
+    if stopped():
+        raise IsolationError(f"{spec.name} was not started: the emergency stop is on")
 
 
 def prove(spec: ChildSpec) -> None:
@@ -148,6 +223,15 @@ def _launch(spec: ChildSpec, **popen) -> subprocess.Popen:
     return (_WindowsChild if sys.platform == "win32" else _start_linux)(spec, **popen)
 
 
+def _notes() -> Path:
+    """The folder for the emergency stop, and on Windows for what has to be cleaned up."""
+    from backend import audit
+
+    folder = audit.path().parent / "isolation"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def _probe(tcp: int, udp: int) -> str:
     """"cut off", or what the test said instead. The ports are listeners of ours on this computer."""
     if sys.platform == "linux":
@@ -187,7 +271,6 @@ if sys.platform == "win32":
     _HANDLE_LIST, _SECURITY_CAPABILITIES, _JOB_LIST = 0x00020002, 0x00020009, 0x0002000D
     _EXTENDED_STARTUPINFO, _UNICODE_ENVIRONMENT, _NO_WINDOW = 0x00080000, 0x00000400, 0x08000000
     _KILL_ON_JOB_CLOSE, _EXTENDED_LIMITS = 0x2000, 9
-    _acl_lock = threading.Lock()  # icacls reads, changes and writes: two at once would lose one change
 
     class _SecurityCapabilities(ctypes.Structure):
         _fields_ = [("sid", ctypes.c_void_p), ("capabilities", ctypes.c_void_p),
@@ -211,6 +294,9 @@ if sys.platform == "win32":
 
     _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     _kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    _kernel32.CreateMutexW.restype = wintypes.HANDLE
+    _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
     _kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     _kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -244,10 +330,28 @@ def _system_root() -> str:
     return os.environ.get("SystemRoot", r"C:\Windows")
 
 
+@contextlib.contextmanager
+def _acl_lock():
+    """
+    icacls reads, changes and writes: two at once would lose one change. So one at a time for all threads and all
+    Sovereign processes of this sign-in. Windows frees the lock when its holder dies.
+    """
+    mutex = _must(_kernel32.CreateMutexW(None, False, "Local\\Sovereign AI folder permissions"), "make a lock")
+    try:
+        if _kernel32.WaitForSingleObject(mutex, 120_000) not in (0, 0x80):  # 0x80: its last holder died
+            raise IsolationError("Another Sovereign is still changing who may use a folder")
+        try:
+            yield
+        finally:
+            _kernel32.ReleaseMutex(mutex)
+    finally:
+        _kernel32.CloseHandle(mutex)
+
+
 def _icacls(folder: str, *change: str) -> None:
     from backend import egress
 
-    with _acl_lock:
+    with _acl_lock():
         result = egress.run([os.path.join(_system_root(), "System32", "icacls.exe"), folder, *change, "/Q"],
                             stdin=subprocess.DEVNULL, capture_output=True, check=False, creationflags=_NO_WINDOW)
     if result.returncode:
@@ -263,14 +367,6 @@ def _end_all() -> None:
     for child in list(_running):
         child.kill()
         child.wait()
-
-
-def _notes() -> Path:
-    from backend import audit
-
-    folder = audit.path().parent / "isolation"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
 
 
 def _undo(name: str, sid: str, folders: list[str]) -> None:

@@ -71,6 +71,7 @@ def audit(monkeypatch):
     module = types.ModuleType("backend.audit")
     module.record = lambda event, **fields: entries.append((event, fields))
     monkeypatch.setitem(sys.modules, "backend.audit", module)
+    monkeypatch.setattr(docker_sandbox.isolation, "stopped", lambda: False)  # it looks beside the audit log
     monkeypatch.setattr(backend, "audit", module, raising=False)
     return types.SimpleNamespace(entries=entries, module=module)
 

@@ -78,24 +78,24 @@ def path() -> Path:
 
 # ------------------------------------------------------------------- locking
 
-def _try_lock(fd: int) -> bool:
+def _try_lock(fd: int, size: int = 1) -> bool:
     try:
         if sys.platform == "win32":
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, size)
+        else:  # flock and not lockf: that one is lost when any other handle of this process on the file is closed
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return True
     except OSError:
         return False
 
 
 @contextmanager
-def file_lock(file: Path) -> Iterator[None]:
+def file_lock(file: Path, size: int = 1) -> Iterator[None]:
     """Hold `file` against other processes. The system releases it when a process dies. Not for threads."""
     fd = os.open(file, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         deadline = time.monotonic() + LOCK_SECONDS
-        while not _try_lock(fd):
+        while not _try_lock(fd, size):
             if time.monotonic() > deadline:
                 raise TimeoutError(errno.ETIMEDOUT, "another process holds the lock", str(file))
             time.sleep(0.005)
@@ -103,7 +103,7 @@ def file_lock(file: Path) -> Iterator[None]:
             yield
         finally:
             if sys.platform == "win32":  # on Linux closing the file is enough
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, size)
     finally:
         os.close(fd)
 

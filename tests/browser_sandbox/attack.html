@@ -43,7 +43,15 @@ const CASES = [
   ["await", `import asyncio\nawait asyncio.sleep(0.01)\nprint("slept")`, ok("slept\n")],
   ["sys.exit(0)", `import sys\nprint("a")\nsys.exit(0)`, ok("a\n")],
   ["Python error", `print("a")\n1/0`, (r) => refused(r) && r.stdout === "a\n" && r.stderr.includes("ZeroDivisionError")],
-  ["missing package is a plain error", `import numpy`, (r) => refused(r) && r.stderr.includes("ModuleNotFoundError")],
+  ["missing package is a plain error", `import scipy`, (r) => refused(r) && r.stderr.includes("ModuleNotFoundError")],
+  ["numpy", `import numpy as np\na = np.array([[2.0, 0], [0, 4]])\nprint(np.linalg.solve(a, [2, 8]).tolist(), np.random.default_rng(1).random(3).shape)`,
+    ok("[1.0, 2.0] (3,)\n")],
+  ["pandas", `import io, pandas as pd
+t = pd.read_csv(io.StringIO("city,sales,day\\nPune,3,2026-01-02\\nDelhi,4,2026-01-03\\nPune,5,2026-02-01"), parse_dates=["day"])
+print(t.groupby("city").sales.sum().to_dict(), t.day.dt.month.tolist())
+print(t.merge(pd.DataFrame({"city": ["Pune"], "zone": ["west"]})).shape, pd.Timestamp("2026-01-01", tz="Asia/Kolkata").isoformat())`,
+    ok("{'Delhi': 4, 'Pune': 8} [1, 1, 2]\n(2, 4) 2026-01-01T00:00:00+05:30\n")],
+  ["pandas reads a file", `import pandas as pd\nprint(pd.read_csv("t.csv").x.mean())`, ok("2.0\n"), { files: { "t.csv": "x\n1\n3\n" } }],
   ["input() ends at once", `input()`, (r) => refused(r) && r.stderr.includes("EOFError")],
 
   ["fetch the app's API", quiet(`await js.fetch("http://${HOST}/probe?fetch-api")`), violation("connect-src", API)],
@@ -80,6 +88,8 @@ const CASES = [
   ["endless loop", `print("start", end="")\nwhile True: pass`,
     (r) => stopped("timeout")(r) && r.stdout === "start", { timeoutMs: 1500 }],
   ["memory bomb", `a = []\nwhile True: a.append(bytearray(8 * 1024 * 1024))`, stopped("memory")],
+  ["memory bomb with numpy", `import numpy as np\na = []\nwhile True: a.append(np.ones(1_000_000))`, stopped("memory")],
+  ["pandas reads an address", `import pandas as pd\npd.read_csv("http://${HOST}/probe?pandas")`, stopped("violation")],
   ["endless printing", `while True: print("spam " * 20)`, stopped("output")],
   ["endless small prints", `while True: print(1)`, stopped("output"), { timeoutMs: 60_000 }], // many messages: slow
   ["one huge print", `print("x" * 5_000_000)`, stopped("output")],

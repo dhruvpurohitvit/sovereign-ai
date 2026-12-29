@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- No connection of any kind is allowed. blob: is only for code this page already holds; the worker inherits
      this policy. The hash belongs to the script below: tests/browser_sandbox checks that they match. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TtjUFtgx+5XQaiS2+K9lvS1qi6vVMaLfX5O7zlMvQR0=' 'wasm-unsafe-eval' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VYRlW23ZN9/kSOhOZZxHylQhvQHy2HTClGUaT4hpEzE=' 'wasm-unsafe-eval' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
 <title>Python sandbox</title>
 </head>
 <body>
@@ -27,7 +27,7 @@ function workerMain() {
     start(event.data).catch((error) => stop("unavailable", error));
   }, { once: true });
 
-  async function start({ code, files, assets, maxOutput, maxMemory }) {
+  async function start({ code, files, assets, packages, maxOutput, maxMemory }) {
     // Chrome does not load a module worker from a blob: address in an opaque origin, and Pyodide refuses a worker
     // where importScripts works. This is a classic worker, so importScripts is switched off while Pyodide loads.
     const { importScripts } = self;
@@ -36,8 +36,9 @@ function workerMain() {
     const [{ loadPyodide }, { default: createPyodideModule }] =
       await Promise.all([import(url("pyodide.mjs")), import(url("pyodide.asm.mjs"))]);
 
-    // While it loads, Pyodide's two downloads are answered from the bytes the app sent.
+    // While it loads, Pyodide's downloads are answered from the bytes the app sent.
     const types = { "pyodide.asm.wasm": "application/wasm", "python_stdlib.zip": "application/zip" };
+    for (const { file } of packages) types[file] = "application/zip";
     const { fetch } = self;
     const { instantiateStreaming } = WebAssembly;
     self.fetch = async (target) => {
@@ -62,14 +63,25 @@ function workerMain() {
       };
       return result;
     };
+    const hex = (integrity) => Array.from(atob(integrity.slice("sha256-".length)),
+      (character) => character.charCodeAt(0).toString(16).padStart(2, "0")).join("");
     const pyodide = await loadPyodide({
       createPyodideModule,
       indexURL: "https://pyodide.invalid/",
       packageBaseUrl: "https://pyodide.invalid/",
-      lockFileContents: { info: { abi_version: "2026_0" }, packages: {} }, // no extra packages
+      lockFileContents: {
+        info: { abi_version: "2026_0" },
+        packages: Object.fromEntries(packages.map(({ name, file, version, integrity }) => [name, {
+          name, version, file_name: file, install_dir: "site", package_type: "package", depends: [], imports: [name],
+          sha256: hex(integrity), // Pyodide insists on it; the app has already compared the file with it
+        }])),
+      },
+      packages: packages.map(({ name }) => name),
       env: { PYTHONUNBUFFERED: "1" }, // so that output before a timeout is not lost
       stdin: () => null,
     });
+    // Slow, so it happens before the clock of the user's code starts. It also fails here when a package did not load.
+    for (const { name } of packages) pyodide.pyimport(name).destroy();
     self.fetch = fetch;
     self.importScripts = importScripts;
     WebAssembly.instantiateStreaming = instantiateStreaming;

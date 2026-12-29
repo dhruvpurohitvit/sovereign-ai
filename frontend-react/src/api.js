@@ -4,7 +4,7 @@
 // where you may want to point directly at a deployed backend URL.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
-async function request(path, options = {}) {
+export async function request(path, options = {}) {
   // Pull out our custom flag before spreading into fetch — fetch rejects unknown keys
   // in strict environments and will log warnings in others.
   const { _skipAuthEvent, ...fetchOptions } = options;
@@ -106,7 +106,7 @@ export const api = {
 
   // GPU job queue. submitJob returns at once; followJob streams each step
   // (server-sent events) and resumes from the last step after a reconnect.
-  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, file }) =>
+  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, agent, file }) =>
     request("/jobs", {
       method: "POST",
       body: formData({
@@ -117,6 +117,7 @@ export const api = {
         num_ctx: numCtx,
         system_prompt: systemPrompt,
         think: think ? "true" : "false",
+        agent: agent || undefined,
         file,
       }),
     }),
@@ -212,7 +213,13 @@ export const api = {
     }),
   access: () => request("/me/access"),
   // Python in the browser: the server only keeps whether this user is blocked, and why
-  sandboxState: () => request("/sandbox/state"),
+  sandboxState: (sessionId = "") => request(`/sandbox/state?session_id=${encodeURIComponent(sessionId)}`),
+  sandboxFile: async (sessionId, name) => {
+    const path = `/sandbox/files/${encodeURIComponent(sessionId)}/${encodeURIComponent(name)}`;
+    const response = await fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
+    if (!response.ok) throw new Error(`${name} could not be read (${response.status})`);
+    return new Uint8Array(await response.arrayBuffer());
+  },
   reportSandboxBreach: (reason) =>
     request("/sandbox/violations", {
       method: "POST",
@@ -220,6 +227,14 @@ export const api = {
       body: JSON.stringify({ reason }),
     }),
   allowSandbox: () => request("/sandbox/allow", { method: "POST" }),
+  tableExamples: () => request("/table-examples"),
+  rememberQuery: (sessionId, sql) =>
+    request("/table-examples", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId, sql }),
+    }),
+  forgetQuery: (id) => request(`/table-examples/${id}`, { method: "DELETE" }),
 
   consent: () => request("/me/consent", { method: "POST" }),
   deleteMe: () => request("/me", { method: "DELETE" }),

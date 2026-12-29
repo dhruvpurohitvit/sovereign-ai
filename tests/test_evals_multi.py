@@ -21,6 +21,15 @@ def run_all(kind, **options):
     return {name: run(task, multi.Solver(task, kind), **options) for name, task in TASKS.items()}
 
 
+@pytest.fixture(scope="module", autouse=True)
+def no_grants_left():
+    """A real evaluation has a database of its own. Here it is shared with the other tests."""
+    yield
+    registry = multi.Registry()
+    for name in {grant["tool"] for grant in registry.grants() if grant["user"] == multi.ACTOR}:
+        registry.revoke(multi.ACTOR, name)
+
+
 @pytest.fixture(scope="module")
 def perfect():
     return run_all("perfect")

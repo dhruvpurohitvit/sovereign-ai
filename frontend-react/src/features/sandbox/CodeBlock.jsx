@@ -22,7 +22,7 @@ function collector(show) {
 }
 
 /** One finished code block. Python gets a button; only a click on it runs the code. */
-export default function CodeBlock({ code, python }) {
+export default function CodeBlock({ code, python, sessionId }) {
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState(null); // null until the first run
   const [stopped, setStopped] = useState(""); // the reason, while Python is blocked
@@ -33,7 +33,7 @@ export default function CodeBlock({ code, python }) {
     setError("");
     setOutput("");
     let live = true;
-    const result = await runGuarded(code, collector((text) => live && setOutput(text)));
+    const result = await runGuarded(code, collector((text) => live && setOutput(text)), sessionId);
     live = false;
     setOutput([result.stdout, result.stderr].filter(Boolean).join("\n"));
     setStopped(result.blocked ? result.reason : "");
@@ -61,7 +61,8 @@ export default function CodeBlock({ code, python }) {
             </button>
             {stopped && <button type="button" className="text-button" onClick={allow}>Allow again</button>}
             <small className="muted">
-              Runs on this device without network access. Only core Python: no numpy, pandas or other packages, no input().
+              Runs on this device without network access. It has numpy and pandas, but no other packages and no input().
+              It can open copies of this chat's files by name; changes to them are not kept.
             </small>
           </div>
           <ErrorNotice error={error} />

@@ -3,8 +3,10 @@
 from langgraph.graph import END, START, StateGraph
 
 from backend.agent.state import AgentState, initial_state
+from backend.contracts import PolicyDenied
 from backend.db import db
 from backend.model_config import model_for
+from backend.websearch import chat as web_chat
 
 
 class Graph:
@@ -90,6 +92,8 @@ class Graph:
                       prompt: str = "Execute this code"):
         """Run code that is already written, with the same corrections, and return the final state."""
         state = self._initial_state(prompt, self._open_session(session_id), None, None)
+        if web_chat.has_web(state["session_id"]):
+            raise PolicyDenied(web_chat.NOTE)
         del state["config"]  # there are no settings to pass on here
         state.update(selected_model=model_for("coder"), generated_code=code, detected_language=language)
         return self.correction_graph.invoke(state)

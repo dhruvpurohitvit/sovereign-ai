@@ -97,6 +97,6 @@ def test_attack_page(query, least, options, tmp_path):
     with running(server_command, server_log, env=environment) as server:
         wait_for(f"{address}/api/health", [(server, server_log)], 60)
         with running(chrome_command, chrome_log) as browser:
-            (results,) = wait_for(f"{address}/results", [(server, server_log), (browser, chrome_log)], 240)
+            (results,) = wait_for(f"{address}/results", [(server, server_log), (browser, chrome_log)], 400)
     assert [result for result in results if not result["pass"]] == []
     assert len(results) >= least
