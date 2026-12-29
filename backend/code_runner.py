@@ -6,7 +6,6 @@ This module holds the choice, opens Docker when it is needed, and downloads the 
 Docker is opened only after the owner switched that on, and it is never stopped or restarted from here.
 """
 
-from collections import deque
 from __future__ import annotations
 
 import os
@@ -15,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 
 from backend import audit, egress, isolation
 from backend.contracts import AuditUnavailable
