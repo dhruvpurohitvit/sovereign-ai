@@ -19,8 +19,6 @@ jobs:
           cache: pip
       - name: Install Python packages
         run: pip install -r requirements.txt
-      - name: Run tests (no GPU or models needed)
-        run: python -m pytest tests -q -s
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,3 +27,12 @@ jobs:
       - name: Build the web app
         working-directory: frontend-react
         run: npm ci && npm run build
+      - name: Get the pinned sandbox images
+        if: runner.os == 'Linux'  # GitHub's Windows machines cannot run Linux containers
+        run: |
+          python -c "from backend.tools.docker_sandbox import IMAGES; print(*(f'{tag}@{digest}' for tag, digest in IMAGES.items()), sep='\n')" > images.txt
+          xargs -n 1 docker pull --quiet < images.txt
+      - name: Run tests (no GPU or models needed)
+        run: python -m pytest tests -q -s
+        env:  # an attack test whose tool is missing fails instead of being skipped
+          SOVEREIGN_ATTACKS: ${{ runner.os == 'Linux' && 'browser,docker' || 'browser' }}
