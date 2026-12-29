@@ -15,7 +15,7 @@ import re
 import time
 from concurrent.futures import CancelledError
 
-from backend import agents, desktop
+from backend import agents, desktop, desktop_browser
 from backend.agents import AgentResult
 from backend.contracts import AgentRecord, ContextSegment, InferenceRequest, SchemaInvalid, ToolContext
 from backend.tools.registry import validate
@@ -30,7 +30,7 @@ def _object(**properties) -> dict:
 
 def _plan_schema(apps: list[str]) -> dict:
     return _object(steps={"type": "array", "minItems": 1, "maxItems": MAX_STEPS, "items": _object(
-        do={"enum": ["open", "read", "press", "type"]}, app={"enum": apps}, target={"type": "string", "maxLength": 300},
+        do={"enum": ["open", "visit", "read", "press", "type"]}, app={"enum": apps}, target={"type": "string", "maxLength": 300},
         text={"type": "string", "maxLength": 5000})})
 
 
@@ -44,6 +44,12 @@ _PLAN = (
     "Use \"type\" only in an app that has a text box. In an app "
     "without one, a number is entered by pressing one button for each digit, and a calculation ends with Equals.\n"
     'Leave text empty except for "type". Add nothing the user did not ask for. Reply with one JSON object.')
+
+
+_VISIT = (
+    '"visit": open a site or search the web in the browser. target is the address or the search words, as the user said '
+    "them. Start with it for the browser, and never type an address or press Search for it. To open one of the results, "
+    'use "press" with target such as first result.')
 
 
 def _counts(app: str, registry, context: ToolContext) -> str:
@@ -80,11 +86,15 @@ def run(line, registry, context: ToolContext, record: AgentRecord, prompt: str) 
     done: list[str] = []
     steps: list[dict] = []
     try:
-        system = "\n".join([_PLAN, *(_counts(app, registry, context) for app in apps)])
+        browser = next((app.name for app in allowed if app.key == desktop_browser.KEY and app.name in apps), "")
+        system = "\n".join([_PLAN, *([_VISIT] if browser else []), *(_counts(app, registry, context) for app in apps)])
         steps = ask(InferenceRequest(({"role": "system", "content": system}, {"role": "user", "content": prompt}),
                                      schema=_plan_schema(apps), context_tokens=record.context_tokens))["steps"]
         if not re.search(r"\b(play|start|listen|hear|put on)", prompt, re.IGNORECASE):  # the model likes to add this
             steps[:] = [step for step in steps if not (step["do"] == "press" and re.match("play\\b", step["target"], re.I))]
+        for step in steps:
+            if step["do"] == "visit":
+                step.update(app=browser or step["app"], text=prompt)
         searched = ""
         for step in steps:
             if step["do"] == "type":
@@ -151,6 +161,11 @@ def _do(step: dict, ask, registry, context: ToolContext, record: AgentRecord) ->
         window = ContextSegment(json.dumps(shown, ensure_ascii=False), f"tool:{desktop.LOOK}", tainted=True)
         return ask(agents.build_request(record, question, schema, [], [window], []))
 
+    if step["do"] == "visit":
+        result = registry.call(desktop.VISIT, {"target": step["target"] or "about", "prompt": step["text"]}, context)
+        if not result.ok:
+            raise _Ended(result.error)
+        return result.value["result"]
     seen = look()
     if step["do"] == "open":
         return f"{step['app']} is open."

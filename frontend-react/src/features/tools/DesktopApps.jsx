@@ -31,7 +31,7 @@ export default function DesktopApps({ onSwitch }) {
         {data.on ? "On" : "Off"}
       </button>
       <p className="muted">
-        Works only in the apps you allow here. Browsers, terminals and system settings can never be allowed, and Wi-Fi,
+        Works only in the apps you allow here. Your own browsers, terminals and system settings can never be allowed, and Wi-Fi,
         Bluetooth, the firewall and shutting down stay out of reach in every app. An allowed app can still use the internet itself.
       </p>
       {data.on && data.allowed.map(({ key, program, risky_only: riskyOnly }) => (

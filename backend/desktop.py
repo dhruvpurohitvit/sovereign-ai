@@ -2,7 +2,7 @@
 Desktop control: an agent reads and operates the windows of programs the owner has allowed. Windows only, never in the
 Confidential profile, and only for the owner.
 
-Off until the owner turns it on, which gives the three grants; turning it off takes them back.
+Off until the owner turns it on, which gives the grants for the tools; turning it off takes them back.
 
 What a model asks for is never enough. A press or a text waits until the owner has seen exactly what would happen and
 has clicked "Allow". For an app where the owner wants to be asked about risky actions only, code decides what is not
@@ -22,7 +22,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
-from backend import audit, egress, isolation, policy
+from backend import audit, desktop_browser, egress, isolation, policy
 from backend.contracts import Capability, Feature, PolicyDenied, Profile, ToolContext, ToolSpec
 from backend.db import DEFAULT_DB_PATH
 from backend.websearch import chat as web_chat
@@ -31,8 +31,8 @@ WINDOWS = sys.platform == "win32"
 ASK_SECONDS = 90
 OPEN_SECONDS = 15
 LOADING_SECONDS = 2
-LOOK, PRESS, TYPE = "desktop_look", "desktop_press", "desktop_type"
-TOOLS = frozenset({LOOK, PRESS, TYPE})
+LOOK, PRESS, TYPE, VISIT = "desktop_look", "desktop_press", "desktop_type", "desktop_visit"
+TOOLS = frozenset({LOOK, PRESS, TYPE, VISIT})
 # Cannot be allowed. A browser shows Sovereign itself, where the agent could press "Allow", and can send anything
 # anywhere. The others run whatever is typed into them, or change the system.
 NEVER = frozenset(f"{name}.exe" for name in (
@@ -143,6 +143,9 @@ def open_programs() -> list[dict]:
         if window.title and not _never(window.program):
             found.setdefault(window.key, {"key": window.key, "program": window.program, "titles": []})
             found[window.key]["titles"].append(window.title)
+    if desktop_browser.find():  # it needs no open window: nobody could have opened it
+        found[desktop_browser.KEY] = {"key": desktop_browser.KEY, "program": desktop_browser.PROGRAM,
+                                      "titles": ["Chrome with an empty profile, without your sign-ins"]}
     return sorted(found.values(), key=lambda one: one["program"])
 
 
@@ -150,6 +153,8 @@ def allow(key: str, risky_only: bool | None = None, *, actor: str) -> None:
     """Allow an app, or change when it asks."""
     program = next((app.program for app in allowed() if app.key == key), None) or \
         next((window.program for window in _windows() if window.key == key), None)  # so that no typed path gets in
+    if program is None and key == desktop_browser.KEY and desktop_browser.find():
+        program = desktop_browser.PROGRAM
     if program is None:
         raise ValueError("This app has no open window. Open it first.")
     if _never(program):
@@ -181,7 +186,7 @@ def is_on(actor: str) -> bool:
 
 
 def switch(on: bool, registry, *, actor: str) -> None:
-    """The big button. It is nothing but the three grants, so that no second setting can say something else."""
+    """The big button. It is nothing but the grants for the tools, so that no second setting can say something else."""
     for tool in sorted(TOOLS):
         if on:
             registry.grant(actor, tool, Capability.DESKTOP, granted_by=actor)
@@ -238,6 +243,8 @@ def cancel(session_id: str) -> None:
 
 def _harmless(program: str, control, text: str | None) -> bool:
     name = control.name.strip().casefold()
+    if program == desktop_browser.PROGRAM and text is None:  # any page can call its button "Search"
+        return control.kind == "link" and desktop_browser.is_public(control.text)
     if text is not None:  # into a search box, and nothing is lost
         return re.search(r"\bsearch\b", name) is not None or name == "what do you want to play?"  # Spotify's search box
     return control.kind == "tab" or (control.kind == "button" and (
@@ -280,21 +287,47 @@ def _look(context: ToolContext, arguments: dict) -> dict:
     if not keys:
         raise PolicyDenied("The owner has not allowed an app with this name.")
     if not any(window.key in keys for window in _windows()):
-        egress.open_app(min(keys))
+        if desktop_browser.KEY in keys:
+            egress.open_browser(desktop_browser.command())
+        else:
+            egress.open_app(min(keys))
         end = time.monotonic() + OPEN_SECONDS
         while not any(window.key in keys for window in _windows()):
             if time.monotonic() > end or isolation.stopped():
                 raise PolicyDenied("The app did not open.")
             time.sleep(0.2)
-        # An app shows its window before it is ready: go on when it has not changed for a moment.
-        before, end = -1, time.monotonic() + 3
-        while time.monotonic() < end:
-            time.sleep(0.4)
-            seen = _show(context, keys)
-            if len(seen["controls"]) == before > 3:  # more than minimize, maximize and close
-                return seen
-            before = len(seen["controls"])
+        return _settled(context, keys, 3)
     return _show(context, keys)
+
+
+def _settled(context: ToolContext, keys: set[str], seconds: float) -> dict:
+    """An app shows its window before it is ready: go on when it has not changed for a moment."""
+    before, end = None, time.monotonic() + seconds
+    while True:
+        time.sleep(0.4)
+        seen = _show(context, keys)
+        # More than minimize, maximize and close.
+        if seen["controls"] == before and len(before) > 3 or time.monotonic() > end:
+            return seen
+        before = seen["controls"]
+
+
+def _visit(context: ToolContext, arguments: dict) -> dict:
+    """Open a site or a search in the separate Chrome. The words come from the user, never from a window."""
+    _check(context, VISIT)
+    if desktop_browser.KEY not in {app.key for app in allowed()}:
+        raise PolicyDenied("The owner has not allowed the separate Chrome.")
+    url = desktop_browser.address(arguments["target"], arguments["prompt"])
+    titles = [window.title for window in _windows() if window.key == desktop_browser.KEY]
+    egress.open_browser(desktop_browser.command(url))
+    end = time.monotonic() + OPEN_SECONDS
+    while (now := [window.title for window in _windows() if window.key == desktop_browser.KEY]) in ([], titles):
+        if isolation.stopped() or time.monotonic() > end:
+            raise PolicyDenied("The page did not open.")
+        time.sleep(0.2)
+    del now
+    what = "the search" if url.startswith(desktop_browser.SEARCH) else url
+    return {**_settled(context, {desktop_browser.KEY}, 5), "result": f"Finished: {what} is open in the separate Chrome."}
 
 
 def _show(context: ToolContext, keys: set[str]) -> dict:
@@ -341,10 +374,12 @@ def _act(context: ToolContext, tool: str, number: int, text: str | None) -> dict
     app = next((app for app in allowed() if app.key == window.key), None)
     if app is None:
         raise PolicyDenied("The owner does not allow this app any more.")
+    if control.kind == "link" and control.text.startswith("http") and not desktop_browser.is_public(control.text):
+        raise PolicyDenied("Links to this computer or network are not opened.")
     action = "press" if text is None else "type"
     unasked = app.risky_only and _harmless(program, control, text)
     agreed = unasked or _agreed(Ask(secrets.token_urlsafe(24), context.actor, context.session_id, program, control.window, action,
-                         f"{control.kind} “{control.name}”", text or "", control.text if action == "type" else ""))
+                         f"{control.kind} “{control.name}”" + (f" to {control.text}" if control.kind == "link" else ""), text or "", control.text if action == "type" else ""))
     details = {"session": context.session_id, "action": action, "asked": not unasked}
     if not agreed:
         audit.record("desktop.act", actor=context.actor, outcome="refused", target=_name(program), details=details,
@@ -357,7 +392,7 @@ def _act(context: ToolContext, tool: str, number: int, text: str | None) -> dict
     try:
         answered = desktop_windows.operate(control, text)
     except desktop_windows.Gone:
-        raise PolicyDenied("The window has changed since, so nothing was done. Call desktop_look again.") from None
+        raise PolicyDenied("The window has changed since, so nothing was done.") from None
     time.sleep(0.5)  # for the window to show what came of it
     what = f"{control.kind} “{control.name}”"
     done = f"Finished: {what} was pressed." if text is None else f"Finished: “{text[:100]}” now stands in {what}."
@@ -388,3 +423,8 @@ def register_tools(registry, profile: Profile) -> None:
         TYPE, f"Replace the whole text of one text box that desktop_look has shown. {after}",
         {"type": "object", "properties": {**number, "text": {"type": "string", "maxLength": 5000}},
          "required": ["id", "text"], "additionalProperties": False}, needs, _type))
+    registry.register(ToolSpec(
+        VISIT, "Open a site or a web search in the separate Chrome, which has an empty profile. The words go to the internet.",
+        {"type": "object", "properties": {"target": {"type": "string", "minLength": 1, "maxLength": 300},
+                                          "prompt": {"type": "string", "maxLength": 50_000}},
+         "required": ["target", "prompt"], "additionalProperties": False}, needs, _visit))

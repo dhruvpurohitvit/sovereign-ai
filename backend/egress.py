@@ -352,6 +352,13 @@ def open_app(key: str) -> None:
         os.startfile(key if os.path.isabs(key) else f"shell:AppsFolder\\{key}")
 
 
+def open_browser(command: list[str]) -> None:
+    """Chrome with its own empty profile, for desktop control. Like open_app: it has network access, and is not confined."""
+    _record("desktop.open", "separate Chrome", "the owner has allowed the separate browser")
+    with starting_child():
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     with starting_child():
         return subprocess.run(command, **kwargs)

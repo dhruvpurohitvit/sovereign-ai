@@ -20,6 +20,8 @@ from typing import Any
 
 import psutil
 
+from backend import desktop_browser
+
 MAX_CONTROLS = 150
 MAX_WINDOWS = 5
 MAX_NAME = 200
@@ -134,8 +136,18 @@ def windows() -> list[Window]:
                 program = psutil.Process(pid).exe()
         except psutil.Error:
             continue
-        result.append(Window(handle, pid, program, title.value, _store_id(pid)))
+        if program.lower().endswith("\\chrome.exe") and _is_separate(pid):
+            result.append(Window(handle, pid, desktop_browser.PROGRAM, title.value, desktop_browser.KEY))
+        else:
+            result.append(Window(handle, pid, program, title.value, _store_id(pid)))
     return result
+
+
+def _is_separate(pid: int) -> bool:
+    try:
+        return desktop_browser.is_ours(psutil.Process(pid).cmdline())
+    except psutil.Error:
+        return False
 
 
 def _store_id(pid: int) -> str:
@@ -182,6 +194,7 @@ def _read(of: list[Window]) -> list[Control]:
                                       client.CreatePropertyCondition(names.UIA_IsOffscreenPropertyId, False))
     controls = []
     for window in of[:MAX_WINDOWS]:
+        browser = window.key == desktop_browser.KEY
         found = client.ElementFromHandle(window.handle).FindAllBuildCache(names.TreeScope_Descendants, shown, cache)
         for index in range(found.Length):
             element = found.GetElement(index)
@@ -201,8 +214,8 @@ def _read(of: list[Window]) -> list[Control]:
             controls.append(Control(
                 kind, name, "" if text == name else text, window.title,
                 # A link opens another program, usually the browser. Text that can be pressed is nearly always a display.
-                enabled and kind not in ("link", "text") and any(element.GetCachedPropertyValue(number) for number in press),
-                enabled and value and not secret and kind in ("text box", "document", "combo box")
+                enabled and (kind != "link" or browser) and kind != "text" and any(element.GetCachedPropertyValue(number) for number in press),
+                enabled and value and not secret and not (browser and name == desktop_browser.ADDRESS_BAR) and kind in ("text box", "document", "combo box")
                 and not element.GetCachedPropertyValue(names.UIA_ValueIsReadOnlyPropertyId),
                 window.pid, element))
             if len(controls) == MAX_CONTROLS:
@@ -225,8 +238,10 @@ def _operate(control: Control, text: str | None) -> bool:
     element = control.element
     try:
         name = (element.CurrentName or "")[:MAX_NAME]
-        now = str(element.GetCurrentPropertyValue(names.UIA_ValueValuePropertyId) or "")[:MAX_TEXT] if text is not None else ""
-        same = (now in (control.text, name) and element.CurrentProcessId == control.pid and name == control.name
+        # What would be replaced, or where a link leads, must still be what the user saw.
+        matters = text is not None or control.kind == "link"
+        now = str(element.GetCurrentPropertyValue(names.UIA_ValueValuePropertyId) or "")[:MAX_TEXT] if matters else ""
+        same = ((not matters or now == control.text or not control.text and now == name) and element.CurrentProcessId == control.pid and name == control.name
                 and KINDS.get(element.CurrentControlType) == control.kind and element.CurrentIsEnabled
                 and not (text is not None and element.CurrentIsPassword))
     except comtypes.COMError:

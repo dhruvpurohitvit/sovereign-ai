@@ -186,12 +186,25 @@ def test_only_the_named_app_and_only_the_right_song():
     assert desktop_agent._named(controls, "Play Yellow by Coldplay") == 1
 
 
-def test_text_that_changed_while_the_question_waited_is_kept(monkeypatch):
-    names = SimpleNamespace(UIA_ValueValuePropertyId=1)
-    monkeypatch.setattr(desktop_windows, "_client", lambda: (None, names))
-    element = SimpleNamespace(CurrentProcessId=7, CurrentName="Body", CurrentControlType=50004, CurrentIsEnabled=True,
-                              CurrentIsPassword=False, GetCurrentPropertyValue=lambda _: "edited meanwhile")
-    control = desktop_windows.Control("text box", "Body", "old", "w", False, True, 7, element)
+@pytest.mark.parametrize(("kind", "saw", "now", "text", "works"), [
+    ("text box", "old", "edited meanwhile", "new", False), ("text box", "old", "old", "new", True),
+    ("text box", "", "Body", "new", True),  # some apps give the name as the text
+    ("link", "https://a.example/", "https://b.example/", None, False), ("link", "https://a.example/", "https://a.example/", None, True),
+    ("check box", "on", "off", None, True)])
+def test_what_the_user_saw_is_checked_again(monkeypatch, kind, saw, now, text, works):
     pytest.importorskip("comtypes")
-    with pytest.raises(desktop_windows.Gone):
-        desktop_windows._operate(control, "new")
+    number = next(key for key, value in desktop_windows.KINDS.items() if value == kind)
+    names = SimpleNamespace(UIA_ValueValuePropertyId=1, UIA_ValuePatternId=2, IUIAutomationValuePattern=0, UIA_InvokePatternId=3,
+                            IUIAutomationInvokePattern=0)
+    monkeypatch.setattr(desktop_windows, "_client", lambda: (None, names))
+    done = []
+    found = SimpleNamespace(QueryInterface=lambda _: SimpleNamespace(SetValue=done.append, Invoke=lambda: done.append(None)))
+    element = SimpleNamespace(CurrentProcessId=7, CurrentName="Body", CurrentControlType=number, CurrentIsEnabled=True,
+                              CurrentIsPassword=False, GetCurrentPropertyValue=lambda _: now, GetCurrentPattern=lambda _: found)
+    control = desktop_windows.Control(kind, "Body", saw, "w", True, True, 7, element)
+    if works:
+        assert desktop_windows._operate(control, text) and done == [text]
+    else:
+        with pytest.raises(desktop_windows.Gone):
+            desktop_windows._operate(control, text)
+        assert done == []

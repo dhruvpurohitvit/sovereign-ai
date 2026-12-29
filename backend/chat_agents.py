@@ -40,7 +40,7 @@ RECORDS: dict[str, AgentRecord] = {
                              "each fact comes from.", ("web_search",), max_seconds=120.0),
     # Apart too: what stands in a window can be written by anyone, like a web page.
     "Desktop": AgentRecord("Desktop", "You help with one window of an app on the user's computer.",
-                           (desktop.LOOK, desktop.PRESS, desktop.TYPE)),
+                           (desktop.LOOK, desktop.PRESS, desktop.TYPE, desktop.VISIT)),
 }
 
 # A guest gets only what is listed here, whatever was granted. Not MCP tools, which are programs of the owner that see

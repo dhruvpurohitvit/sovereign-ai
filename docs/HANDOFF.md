@@ -18,7 +18,7 @@ are a first look, not a measurement.
 ## Not done
 
 - GPU runs with 1 to 20 agents, preset speeds, and the answer evaluation after Phase 3.
-- Independent review of the coding agent, "Use tools", the proof page and the offline bundle.
+- Phase 9, Basic and Full set-up with PostgreSQL: planned in [BASIC_AND_FULL.md](BASIC_AND_FULL.md).
 - A restore through the running app, a real web search, a real coding agent, a real offline install.
 - Voice, encryption of the data on the disk.
 

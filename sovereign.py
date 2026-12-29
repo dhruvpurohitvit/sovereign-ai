@@ -19,6 +19,7 @@ Other commands:
     python sovereign.py stop              stop it
     python sovereign.py setup             install or update only, do not start
     python sovereign.py autostart on|off  start with the computer (no window)
+    python sovereign.py docker            download the closed boxes in which Docker runs code
     python sovereign.py code <folder> --agent <program>   a coding agent that asks before every change
 
 Options: --skip-models  --no-window  --port 8000  --internet / --no-internet
@@ -1047,10 +1048,27 @@ def setup(args, config: dict) -> None:
     save_config(config)
 
 
+def get_docker_images() -> None:
+    """The server never downloads an image itself. Each is named by its digest, so nobody can swap it."""
+    docker = shutil.which("docker")
+    if not docker:
+        fail("Docker is not installed. Get Docker Desktop from docker.com, start it once and run this again.\n"
+             "    Without it, Python still runs with the button \"Run in the browser\".")
+    result = quiet([docker, "info"], timeout=30)
+    if result is None or result.returncode:
+        fail("Docker is installed but not running. Start Docker Desktop and run this again.")
+    from backend.tools.docker_sandbox import IMAGES
+    say("Downloading what is missing. Docker shows the sizes.")
+    for tag, digest in IMAGES.items():
+        if run([docker, "pull", f"{tag}@{digest}"]):
+            fail(f"Docker could not download {tag}. What is above says why. Run this again to continue.")
+    say("  ✓ Docker is ready. Sovereign uses it from now on, without a restart.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Install, start and control Sovereign AI")
     parser.add_argument("command", nargs="?", default="start",
-                        choices=["start", "setup", "run", "open", "stop", "status", "autostart", "code"])
+                        choices=["start", "setup", "run", "open", "stop", "status", "autostart", "code", "docker"])
     parser.add_argument("value", nargs="?", help="on/off for autostart, the folder for code")
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--skip-models", action="store_true", help="do not download models now")
@@ -1092,6 +1110,8 @@ def main() -> None:
         except ImportError as error:
             fail(f"Sovereign is not set up yet ({error}). Run:  python sovereign.py setup")
         sys.exit(coder.main(args.value, args.agent))
+    if args.command == "docker":
+        return get_docker_images()
     if args.command == "run":
         return supervise(port)
     if args.command == "open":  # the desktop icon: start quietly if needed, then open

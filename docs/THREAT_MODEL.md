@@ -125,7 +125,7 @@ in its answer. The list of tool steps under an answer comes from the server.
 
 ### 4b. Desktop control (Phase 7)
 
-Off until the owner turns the switch on, which is nothing but the grants for the three tools. Off in Confidential, only on Windows, only for the owner (`backend/desktop.py`, tested).
+Off until the owner turns the switch on, which is nothing but the grants for its tools. Off in Confidential, only on Windows, only for the owner (`backend/desktop.py`, tested).
 
 - **Text in a window gives orders:** the steps and the typed text are made from the user's words before any window is read; the plan
   is only told how many buttons and text boxes there are. The model then only picks which control is meant.
@@ -134,13 +134,18 @@ Off until the owner turns the switch on, which is nothing but the grants for the
 - **Wi-Fi, Bluetooth, VPN, firewall, shutting down:** controls with such English names are refused in every app, and Windows Settings can never be
   allowed. It is a list of words, so a control with another name or language is only stopped by the question.
 - **Apps that run what is typed** (Claude, ChatGPT, Codex, Docker Desktop) are asked about every time.
-- **The agent approves itself:** browsers, where Sovereign is shown, can never be allowed. Nor can terminals, script hosts and system
+- **The agent approves itself:** the user's own browsers, where Sovereign is shown, can never be allowed. Nor can terminals, script hosts and system
   tools. This is a list of names, so a renamed or unknown program of that kind gets through if the owner allows it.
 - **Something changes while the question waits:** stop, grant, app, web text and the control itself are checked again after the click.
 - **Passwords:** the content of a password box is never read, and nothing is typed there. A password shown as plain text is read.
 - **The wrong window:** no mouse or keyboard is imitated. Controls of another process inside the window, such as a web page, are left out.
 
-**What remains:** an allowed app that is closed is opened when the user names it, and it is not confined. It has its own network access, files and "Open" window; Sovereign's firewall does not cover it. An app
+- **The separate Chrome** (`backend/desktop_browser.py`): an empty profile, recognised by its command line at every look. A site is opened only when the user
+  named it, anything else becomes a search. Addresses of this computer and network are refused in the address, in links, and by Chrome's own host
+  rules (tested, the last one in a real Chrome). A public name whose DNS entry points into the network is not caught by them. Links to public sites are pressed unasked, other buttons of a page never.
+
+**What remains:** words for a search go to DuckDuckGo without the filter of threat 3, because the user wrote them. Chrome itself can contact Google, and whoever signs in there gives the agent that sign-in.
+A link's address can carry something the page chose, but not the user's data. An allowed app that is closed is opened when the user names it, and it is not confined. It has its own network access, files and "Open" window; Sovereign's firewall does not cover it. An app
 names its own buttons, so a hostile one can mislead the person who clicks "Allow". An action already sent to an app cannot be recalled by the stop.
 
 ### 5. Tool poisoning (Phases 3, 6 and 7)

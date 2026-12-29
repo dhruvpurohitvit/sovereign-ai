@@ -16,6 +16,8 @@ Built as a team project for Smart India Hackathon 2026. [Dhruv Purohit](https://
                                   events      └──────────────────────────────────────────────────┘
 ```
 
+**All documents, from a plain introduction to the technical detail: [docs/README.md](docs/README.md).** Click-by-click help: [user guide](docs/USER_GUIDE.md).
+
 ---
 
 ## The problem it solves
@@ -42,6 +44,7 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 - **Nothing goes to an AI company.** Answers are made on the host's GPU, and an outbound firewall keeps the server off the internet. See [Where your messages go](#where-your-messages-go-and-where-they-dont).
 - **Chat with routing to the right model.** General questions, code and images each go to a model suited to them (see [Models](#models)).
 - **Document Q&A (RAG).** Upload PDF, TXT or Markdown; it is chunked, embedded locally and searched for every question, only within your own documents.
+- **Apps and Chrome (Windows, Personal profile, off by default).** The owner can let the AI press buttons in allowed apps and in a separate Chrome. See the [user guide](docs/USER_GUIDE.md#11-let-the-ai-use-an-app-such-as-spotify).
 - **Vision.** Photos, screenshots and scanned PDFs go to a vision model. On a phone, the **Camera** button opens the camera directly.
 - **Code generation and execution** in a network-isolated Docker sandbox, with automatic error correction.
 - **File generation.** Ask for a Word document, a PowerPoint deck or a CSV and download it.
@@ -72,6 +75,16 @@ Every change is tested on clean Windows and Linux machines. The Mac version has 
 
 It goes into the `Sovereign` folder in your home folder. The AI models are not part of the setup: it asks whether to download the ones that suit your computer, or you can choose your own later in the **Model hub**. Afterwards, type `sovereign` in a new terminal to start it. Run the same line again to update; your chats and files stay.
 
+**Full set-up with Docker (optional).** The line above is all most people need: Python then runs in the browser. To let the server run Python, JavaScript, Java and C in
+closed Docker boxes as well, install Docker Desktop, start it, open a new terminal and type one more line:
+
+```powershell
+sovereign docker
+```
+
+This command is on the branch `integration` until the pull requests are merged. **PostgreSQL will be part of the same command. It is planned and not there yet:** today
+the app keeps its data in SQLite, with or without Docker. The plan is in [docs/BASIC_AND_FULL.md](docs/BASIC_AND_FULL.md).
+
 <details>
 <summary>Without the one-line setup</summary>
 
@@ -89,7 +102,7 @@ The first run sets up everything and tells you what it is doing:
 | 4 | Installs and starts **Ollama**, which runs the models (offers to install it with winget / Homebrew / the official script). |
 | 5 | Finds the models that fit your GPU and asks whether to download them now (several GB, once). |
 | 6 | Downloads the small document-search model. |
-| 7 | Checks for Docker. Without it, everything works except running code. The server never downloads images itself, so fetch the ones you need once, for example `docker pull python:3.12-alpine`. |
+| 7 | Checks for Docker. Without it, everything works except running code. The server never downloads images itself, so fetch them once with `sovereign docker`. |
 | 8 | Asks whether friends on other networks should reach you. If yes, it sets up a free Tailscale Funnel address. |
 
 Then it starts Sovereign **in the background** and opens it in its own window. On a fresh install you first **create the owner account** (there is no default password). Windows may ask whether to allow Python on your network; allow it for private networks so phones can connect.
