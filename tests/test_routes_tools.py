@@ -91,7 +91,7 @@ def test_only_the_owner_gets_in(method, path):
 def test_nothing_is_granted_by_default_and_grants_end(client):
     table = {"user": TEST_USER, "tool": "query_table", "capability": "read"}
     assert shown(client, "query_table")["capabilities"] == ["read"]
-    assert not any(tool["grants"] for tool in client.get("/tools").json()["tools"])
+    assert [tool["grants"] for tool in client.get("/tools").json()["tools"] if tool["grants"]] == []
     end = datetime.now(timezone.utc) + timedelta(hours=1)
     post(client, "/grants", **table, expires_at=end.isoformat())
     assert shown(client, "query_table")["grants"] == [{**table, "expires_at": end.timestamp()}]
