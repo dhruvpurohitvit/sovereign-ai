@@ -75,6 +75,8 @@ ROUTES = {
     "POST /admin/setup/code": "settings.manage",
     "POST /admin/setup/languages/{language}": "settings.manage",
     "POST /admin/setup/voice": "settings.manage",
+    "GET /admin/setup/mode": "settings.manage",
+    "POST /admin/setup/mode": "settings.manage",
     "GET /voice": "voice.use",
     "POST /voice/text": "voice.use",
     "GET /admin/proof": "host.read",

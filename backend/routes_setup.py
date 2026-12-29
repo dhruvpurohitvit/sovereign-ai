@@ -14,9 +14,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
-from backend import audit, code_runner, move, speech, store
-from backend.contracts import AuditUnavailable
+from backend import audit, code_runner, move, routes_tools, speech, store
+from backend.contracts import AuditUnavailable, Profile
 from backend.routes_store import needs
+from backend.websearch import flow, settings
 
 router = APIRouter(prefix="/admin/setup")
 _moving = threading.Lock()
@@ -41,6 +42,10 @@ class Language(BaseModel):
 
 class Voice(BaseModel):
     on: bool
+
+
+class Mode(BaseModel):
+    mode: Profile
 
 
 def _at_this_computer(request: Request) -> bool:
@@ -97,6 +102,42 @@ def read_setup(request: Request, _user: str = needs("settings.manage")):
         "runs": code_runner.recent_runs(),
         "voice": speech.state(),
     }
+
+
+# -------------------------------------------------------------------- mode
+
+@router.get("/mode")
+def read_mode(request: Request, _user: str = needs("settings.manage")):
+    return {"mode": settings.profile(), "here": _at_this_computer(request)}
+
+
+@router.post("/mode")
+def choose_mode(body: Mode, request: Request, user: str = needs("settings.manage")):
+    """Personal or Confidential, until Sovereign is closed. The stricter way is open from every device of the owner."""
+    from backend.api import jobs
+
+    before = settings.profile()
+    if body.mode == before:
+        return {"mode": before}
+    if body.mode == Profile.PERSONAL and not _at_this_computer(request):
+        raise HTTPException(status_code=403, detail="Personal mode can only be switched on at the computer Sovereign "
+                                                    "runs on, as http://localhost.")
+    if body.mode == Profile.CONFIDENTIAL:
+        settings.choose_profile(body.mode)  # first, so that nothing new starts in the old mode while we look
+        busy = jobs.overview()
+        if busy["running"] or busy["waiting"]:  # an answer keeps the mode in which it began
+            settings.choose_profile(before)
+            raise HTTPException(status_code=409, detail="An answer is being written. Cancel it or wait, then switch.")
+    try:
+        audit.record("mode.choose", actor=user, outcome="allowed", target=body.mode.value)
+    except AuditUnavailable as error:  # the stricter mode stays: it needs no permission
+        raise HTTPException(status_code=503, detail="The audit log cannot be written") from error
+    settings.choose_profile(body.mode)
+    if body.mode == Profile.CONFIDENTIAL:
+        for server in routes_tools.servers().running():
+            routes_tools.servers().stop(server, actor=user)
+        flow.permissions().turn_off(user)
+    return {"mode": body.mode}
 
 
 # ---------------------------------------------------------------- database

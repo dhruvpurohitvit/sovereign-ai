@@ -11,7 +11,7 @@ Calculator and Spotify, and voice: a spoken question and a spoken order to the C
 
 ## Off until the owner turns it on
 
-App control, tool servers, web search and voice need the *Personal* profile at the start, then a switch of their own.
+App control, tool servers, web search and voice need *Personal* mode (the button at the top right), then a switch of their own.
 
 ## Not done
 

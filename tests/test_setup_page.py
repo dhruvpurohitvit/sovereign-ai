@@ -6,11 +6,12 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, audit, auth, code_runner, egress, move, store
+from backend import api, audit, auth, code_runner, egress, move, routes_tools, store
 from backend.agent.execution import IN_BROWSER, IN_DOCKER, Execution
 from backend.contracts import AuditUnavailable
 from backend.db import db
 from backend.tools import docker_sandbox
+from backend.websearch import settings
 from conftest import TEST_PASSWORD, TEST_USER
 
 BASE = "/admin/setup"
@@ -54,7 +55,7 @@ def client(docker):
 
 
 ROUTES = [("GET", ""), ("POST", "/database/postgresql"), ("POST", "/database/sqlite"), ("DELETE", "/database/old-copy"),
-          ("POST", "/code"), ("POST", "/languages/python"), ("POST", "/voice")]
+          ("POST", "/code"), ("POST", "/languages/python"), ("POST", "/voice"), ("GET", "/mode"), ("POST", "/mode")]
 
 
 @pytest.mark.parametrize("method, path", ROUTES)
@@ -183,3 +184,58 @@ def test_the_answer_says_where_the_code_ran(docker):
     api.sharing.update_settings(run_code="browser")
     assert execution.should_execute_code(state) == "skip"
     assert IN_BROWSER in execution.no_execution_node(state)["final_output"]
+
+
+# -------------------------------------------------------------------- mode
+
+@pytest.fixture
+def mode(client, monkeypatch):
+    """The answer of the button's route for one press."""
+    monkeypatch.delenv("SOVEREIGN_PROFILE", raising=False)
+    monkeypatch.setattr(settings, "_chosen", None)
+    return lambda wanted, **more: client.post(BASE + "/mode", json={"mode": wanted}, **more)
+
+
+def test_the_button_changes_the_mode_until_the_restart(client, mode, monkeypatch):
+    assert client.get(BASE + "/mode").json() == {"mode": "confidential", "here": True}
+    assert mode("personal").json() == {"mode": "personal"} and settings.profile() == "personal"
+    assert mode("confidential").json() == {"mode": "confidential"} and settings.profile() == "confidential"
+    assert [entry["target"] for entry in audit.entries(event="mode.choose")][-2:] == ["personal", "confidential"]
+    monkeypatch.setenv("SOVEREIGN_PROFILE", "personal")
+    assert settings.profile() == "confidential"  # the button counts more than the start
+    monkeypatch.setattr(settings, "_chosen", None)  # started again
+    assert settings.profile() == "personal"
+
+
+def test_personal_mode_only_at_this_computer(client, mode):
+    from_outside = {"headers": {"x-forwarded-for": "100.64.0.7"}}
+    assert mode("personal", **from_outside).status_code == 403 and settings.profile() == "confidential"
+    assert mode("personal").status_code == 200
+    assert mode("confidential", **from_outside).status_code == 200  # the stricter way is always open
+    assert mode("anything").status_code == 422
+
+
+def test_no_change_back_while_an_answer_is_written(mode, monkeypatch):
+    mode("personal")
+    monkeypatch.setattr(api.jobs, "overview", lambda: {"running": [{}], "waiting": []})
+    assert mode("confidential").status_code == 409 and settings.profile() == "personal"
+
+
+def test_going_back_stops_the_tool_servers(mode, monkeypatch):
+    ended = []
+    servers = types.SimpleNamespace(running=lambda: ["notes"], stop=lambda name, actor: ended.append((name, actor)))
+    monkeypatch.setattr(routes_tools, "servers", lambda: servers)
+    mode("personal")
+    assert ended == []
+    mode("confidential")
+    assert ended == [("notes", TEST_USER)]
+
+
+def test_without_an_audit_log_nothing_is_unlocked(mode, monkeypatch):
+    def broken(*_args, **_more):
+        raise AuditUnavailable("full")
+
+    mode("personal")
+    monkeypatch.setattr(audit, "record", broken)
+    assert mode("confidential").status_code == 503 and settings.profile() == "confidential"
+    assert mode("personal").status_code == 503 and settings.profile() == "confidential"

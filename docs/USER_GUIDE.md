@@ -114,7 +114,7 @@ description, and must approve them one by one. If the program changes later, it 
 
 ## 11. Let the AI use an app, such as Spotify
 
-Only on Windows, only for the owner, and only in the *Personal* profile ([how](SETUP.md#choose-the-profile)).
+Only on Windows, only for the owner, and only in *Personal* mode ([how](SETUP.md#choose-the-profile)).
 
 1. Open Spotify yourself.
 2. **Tools → Let the AI use apps on this computer**. Press the big switch. *You see* **On**.
@@ -146,7 +146,7 @@ It uses a **separate** Chrome window with an empty profile. It has none of your 
 
 ### Speak instead of typing
 
-Only on Windows and in the *Personal* profile ([how](SETUP.md#choose-the-profile)). Guests cannot use it. English only.
+Only on Windows and in *Personal* mode ([how](SETUP.md#choose-the-profile)). Guests cannot use it. English only.
 
 1. **Set-up → Voice**: press the switch. The first time it downloads a speech program and its model, about 198 MB. *You see* **Ready**.
 2. In the **Workbench** press **Voice** in the message box and allow the microphone. *You see* **Listening**.

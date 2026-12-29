@@ -16,6 +16,7 @@ import ProofPage from "./features/proof/ProofPage";
 import StopBar from "./features/tools/StopBar";
 import ToolsPage from "./features/tools/ToolsPage";
 import SetupPage from "./features/setup/SetupPage";
+import ModeButton from "./features/setup/ModeButton";
 
 const initialChatSettings = { modelId: "auto", temperature: 0, numCtx: 8192, systemPrompt: "" };
 
@@ -51,6 +52,7 @@ export default function App() {
   const [pairError, setPairError] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [access, setAccess] = useState(null);
+  const [mode, setMode] = useState("");
   const refreshAccess = () => api.access().then(setAccess).catch(() => {});
 
   const enterApp = useCallback((nextUser) => {
@@ -220,6 +222,7 @@ export default function App() {
           ))}
         </div>
         <div className="user-menu">
+          {role === "owner" && <ModeButton mode={mode} setMode={setMode} />}
           <span>{user.name || user.username}</span>
           <button onClick={logout}>Sign out</button>
         </div>
@@ -227,12 +230,12 @@ export default function App() {
       <WebIndicator />
 
       {page === "chat" && (
-        <ChatView settings={settings} setSettings={setSettings} access={access} refreshAccess={refreshAccess} />
+        <ChatView key={`chat-${mode === "personal"}`} settings={settings} setSettings={setSettings} access={access} refreshAccess={refreshAccess} />
       )}
       {page === "models" && role !== "guest" && <ModelHub />}
       {page === "host" && role === "owner" && <HostPage />}
-      {page === "setup" && role === "owner" && <SetupPage />}
-      {page === "tools" && role === "owner" && <ToolsPage />}
+      {page === "setup" && role === "owner" && <SetupPage key={mode} />}
+      {page === "tools" && role === "owner" && <ToolsPage key={mode} />}
       {page === "data" && role === "owner" && <DataPage />}
       {page === "proof" && role === "owner" && <ProofPage />}
       {page === "projects" && <Projects />}
