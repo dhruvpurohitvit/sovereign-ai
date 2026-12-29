@@ -129,7 +129,7 @@ def _ollama() -> tuple[str, bool, str]:
         return "unknown", False, f"The check did not work ({type(error).__name__})."
     if problem:
         return "not isolated", False, f"{problem[0].upper()}{problem[1:]}."
-    return "isolated", True, "The firewall rules are there and a test connection stayed inside. Name lookups still work."
+    return "isolated", True, "The firewall rules are there and a test connection was stopped. Name lookups work."
 
 
 def _web_search() -> tuple[str, bool, str]:
