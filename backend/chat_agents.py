@@ -48,6 +48,7 @@ CODE_TOOLS = frozenset({"run_python"})
 
 MAX_HISTORY = 4000  # characters of the conversation so far
 MAX_NOTES = 8
+NO_TOOL = "No tool was used for this answer, so nothing in it was checked against your files."
 
 _scheduler: Scheduler | None = None
 _scheduler_lock = threading.Lock()
@@ -242,11 +243,12 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
     refused = {spec.name: registry.refusal(spec, context) for spec in specs}
     if all(refused.values()):  # also when there are no tools at all. Without a tool the model could only guess.
         answer = "The agent did not start, because it has no tool it may use."
-        from_web = False
+        from_web, from_tools = False, True
     else:
         try:
             result = agents.run_agent(record, prompt, _given(session_id, params.get("file_name"), web),
                                       scheduler=line, registry=registry, context=context,
+                                      tool_first=name != "Code",
                                       on_refusal=lambda tool, why: registry.note(tool, False, why))
         except CancelledError:
             raise JobCancelled from None
@@ -255,7 +257,7 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
         if result.outcome in ("failed", "busy", "cancelled"):  # the job fails, as in the normal chat
             raise RuntimeError(result.error)
         answer = result.answer.strip() or result.error or "The agent gave an empty answer."
-        from_web = result.from_web
+        from_web, from_tools = result.from_web, any(step["allowed"] for step in registry.steps)
         # Once more: a grant may have been taken back meanwhile, or web content may have come in.
         after = replace(context, web_content_present=from_web)
         refused = {spec.name: registry.refusal(spec, after) or refused[spec.name] for spec in specs}
@@ -265,6 +267,8 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
     if from_web and not web_chat.has_web(session_id):
         web_chat.save(session_id, "agent", "", [])  # the mark comes before the text it is about
         answer += f"\n\n{web_chat.NOTE}"
+    if not from_tools:
+        answer += f"\n\n{NO_TOOL}"
     answer += _notes("About the numbers:", list(registry.warnings))
     answer += _notes("Tools that could not be used:", [f"{tool}: {why}" for tool, why in refused.items() if why])
     db.save_message(session_id, "user", prompt)

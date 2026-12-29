@@ -128,6 +128,7 @@ def run_agent(
     context: ToolContext,
     clock: Callable[[], float] = time.monotonic,
     on_refusal: Callable[[str, str], None] = lambda tool, reason: None,
+    tool_first: bool = False,
 ) -> AgentResult:
     """
     Runs one agent until it answers or reaches a limit. Blocks, so call it from a worker thread.
@@ -137,6 +138,9 @@ def run_agent(
 
     on_refusal(tool, reason) hears of a tool the model asked for but may not use, which registry.call() never sees.
     The tool is "" when there is none with that name.
+
+    tool_first: the model is not offered to answer before a tool has run. A small model otherwise likes to repeat a
+    number from earlier in the chat instead of opening the new file.
     """
     given = list(segments)
     found: list[ContextSegment] = []
@@ -167,6 +171,8 @@ def run_agent(
             audit_refusal(context, "", "grants unreadable")
             return ended("failed", error="The permissions could not be read, so the agent was stopped.")
         schema = action_schema(specs)
+        if tool_first and specs and not found:
+            schema = {"anyOf": [choice for choice in schema["anyOf"] if "tool" in choice["properties"]]}
         catalogue = [_catalogue(specs)] if specs else []
         problem = ""
         for _attempt in range(2):  # the second one is the single repair

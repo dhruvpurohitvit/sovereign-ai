@@ -657,3 +657,15 @@ def test_the_profile_and_the_person_come_from_the_server(world, monkeypatch):
     assert seen[0]["context"] == ToolContext(MEMBER, session_id, Profile.CONFIDENTIAL, False)
     with pytest.raises(PolicyDenied):
         chat_tools._folder(context(session_id, OWNER))
+
+
+def test_an_answer_needs_a_tool_first(world):
+    allow("list_files")
+    model = world.script([{"tool": "list_files", "arguments": {}}, {"answer": "One."}])
+    result = ask(world, new_chat(world, a_txt="x"), "Which files?", "File")
+    first, second = ([sorted(choice["properties"]) for choice in request.schema["anyOf"]] for request in model.requests)
+    assert ["answer"] not in first and ["answer"] in second
+    assert chat_agents.NO_TOOL not in result["final_output"]
+
+    world.script([{"answer": "Seven."}])  # a model that does not keep to the format it was given
+    assert chat_agents.NO_TOOL in ask(world, new_chat(world), "Which files?", "File")["final_output"]
