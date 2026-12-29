@@ -17,13 +17,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import egress, model_config, pairing
+from backend import chat_agents, egress, model_config, ollama_guard, pairing, routes_web, setup_models, table_examples
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -50,6 +50,11 @@ from backend.jobs import JobQueue, default_workers
 from backend.logger import log
 from backend.model_manager import model_manager
 from backend.network_sentry import check_airgap_status
+from backend.routes_proof import router as proof_router
+from backend.routes_sandbox import router as sandbox_router
+from backend.routes_tools import router as tools_router
+from backend.routes_setup import router as setup_router
+from backend.routes_store import router as store_router
 from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -81,13 +86,14 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
+    "/privacy", "/web", "/sandbox", "/tools", "/table-examples",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
 # firewall (backend/egress.py), so only the owner may start them.
-OWNER_ONLY_PREFIXES = ("/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
+OWNER_ONLY_PREFIXES = ("/tools", "/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
 # Guests may not manage models or look at the machine.
-NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/system", "/sentry")
+NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/models/presets", "/system", "/sentry")
 if os.getenv("SOVEREIGN_EXPOSE_DOCS", "false").lower() == "true":
     PUBLIC_API_PATHS |= {"/docs", "/openapi.json", "/redoc"}
 
@@ -137,6 +143,9 @@ def run_agent_job(job: dict, emit) -> dict:
             log.error(f"RAG ingestion failed for job {job['job_id']}: {error}")
             emit("warning", "Could not index the document; answering without it")
 
+    if params.get("agent"):  # "Use tools" for this message
+        return chat_agents.run(job, emit)
+
     def on_token(kind: str, text: str) -> None:
         if kind == "thinking":
             emit("stage", "Thinking it through")
@@ -157,6 +166,7 @@ def run_agent_job(job: dict, emit) -> dict:
             "num_ctx": params.get("num_ctx", 8192),
             "system_prompt": params.get("system_prompt", ""),
             "allow_code": params.get("allow_code", True),
+            "allow_files": params.get("allow_files", True),
             "think": bool(params.get("think", False)),
             "on_token": on_token,
         },
@@ -202,6 +212,8 @@ jobs = JobQueue(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     firewall = egress.install()
+    if firewall:
+        egress.require_guarded_loop()
     log.info(f"Outbound firewall: {'on' if firewall else 'OFF (SOVEREIGN_OFFLINE_GUARD=0)'}")
     jobs.start()
     log.info(f"Model tier: {model_config.summary()}")
@@ -209,6 +221,7 @@ async def lifespan(app: FastAPI):
         threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
     jobs.stop()
+    chat_agents.close()
     egress.uninstall()
 
 
@@ -243,8 +256,14 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-HF-Token"],
 )
+
+
+app.include_router(tools_router)
+app.include_router(store_router)
+app.include_router(proof_router)
+app.include_router(setup_router)
 
 
 class LoginRequest(BaseModel):
@@ -302,7 +321,6 @@ class SettingsUpdate(BaseModel):
     default_num_ctx: Optional[int] = None
     default_system_prompt: Optional[str] = None
     default_landing_page: Optional[str] = None
-    session_retention_days: Optional[int] = None
 
 
 class PasswordChange(BaseModel):
@@ -324,6 +342,7 @@ async def require_authentication(request: Request, call_next):
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
         return await call_next(request)
     try:
+        _refuse_other_pages(request)
         user = current_user(request.cookies.get(SESSION_COOKIE))
         member = sharing.member(user["username"])
         if member["disabled"]:
@@ -341,6 +360,18 @@ async def require_authentication(request: Request, call_next):
             headers["Access-Control-Allow-Origin"] = origin
         return JSONResponse(status_code=error.status_code, content={"detail": error.detail}, headers=headers)
     return await call_next(request)
+
+
+def _refuse_other_pages(request: Request) -> None:
+    """
+    SameSite cookies are also sent by pages on another port of the same computer. Browsers name the page that asks in
+    Origin with every change, and programs that are no browser leave it out.
+    """
+    origin = request.headers.get("origin")
+    if request.method in ("GET", "HEAD") or origin is None or origin in allowed_origins:
+        return
+    if origin.partition("://")[2] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="This request came from another website")
 
 
 def _matches(path: str, prefixes: tuple) -> bool:
@@ -532,9 +563,12 @@ def my_access(request: Request):
 def privacy_status(request: Request):
     """
     What happens to a message, in plain words, with live proof: the outbound
-    firewall's state and anything it has blocked. Anyone signed in may look.
+    firewall's state and how much it has blocked. Anyone signed in may look;
+    only the host sees the destinations.
     """
     info = egress.status()
+    if request.state.user["role"] != "owner":
+        info.pop("recent_blocked")
     models = model_config.role_models()
     return {
         **info,
@@ -543,11 +577,11 @@ def privacy_status(request: Request):
         "cloud_ai_services_used": [],
         "statement": (
             "Your message travels encrypted to the host's laptop, is answered by a model on that laptop, "
-            "and the answer travels back. No cloud AI service is involved, and the server cannot open "
-            "connections to the internet: an outbound firewall in Sovereign blocks it."
+            "and the answer travels back. No cloud AI service is involved, and an outbound firewall in "
+            "Sovereign refuses connections to the internet, except while the host downloads a model."
             if info["firewall_on"] else
             "Answers come from models on the host's laptop. The host has turned the outbound firewall off."
-        ),
+        ) + routes_web.privacy_note(),
     }
 
 
@@ -628,8 +662,6 @@ def update_user_settings(request: Request, changes: SettingsUpdate):
         raise HTTPException(status_code=422, detail="Temperature must be between 0 and 2")
     if "default_num_ctx" in values and not 2048 <= values["default_num_ctx"] <= 32768:
         raise HTTPException(status_code=422, detail="Context window is out of range")
-    if "session_retention_days" in values and not 1 <= values["session_retention_days"] <= 3650:
-        raise HTTPException(status_code=422, detail="Session retention must be between 1 and 3650 days")
     db.update_user_settings(request.state.user["username"], values)
     return user_settings(request.state.user["username"])
 
@@ -642,6 +674,8 @@ def change_password(request: Request, change: PasswordChange):
     if not verify_password(username, change.current_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     db.update_user_password(username, hash_password(change.new_password))
+    # Whoever knew the old password may be signed in somewhere.
+    db.delete_other_auth_sessions(username, token_hash(request.cookies.get(SESSION_COOKIE) or ""))
     return {"success": True}
 
 
@@ -683,18 +717,24 @@ def _save_upload(upload: UploadFile, workspace: str) -> tuple[str, str]:
     path = os.path.join(workspace, name)
     limit = MAX_UPLOAD_MB * 1024 * 1024
     written = 0
-    with open(path, "wb") as out:
-        while chunk := upload.file.read(1024 * 1024):
-            written += len(chunk)
-            if written > limit:
-                out.close()
-                os.remove(path)
-                raise HTTPException(status_code=413, detail=f"File is larger than {MAX_UPLOAD_MB} MB")
-            out.write(chunk)
+    # Under another name first: a file with this name that is there already stays until the new one is complete.
+    part = os.path.join(workspace, f".upload-{secrets.token_hex(8)}")
+    try:
+        with open(part, "wb") as out:
+            while chunk := upload.file.read(1024 * 1024):
+                written += len(chunk)
+                if written > limit:
+                    raise HTTPException(status_code=413, detail=f"File is larger than {MAX_UPLOAD_MB} MB")
+                out.write(chunk)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return name, path
 
 
-def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think=False) -> dict:
+def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think=False,
+            agent="") -> dict:
     if not prompt.strip() and not (file and file.filename):
         raise HTTPException(status_code=422, detail="Type a message or attach a file")
     username = request.state.user["username"]
@@ -719,6 +759,8 @@ def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx
         "allow_code": access["allow_code"],
         "think": bool(think),
     }
+    if agent:
+        params["agent"] = agent
     lane = "guest" if access["role"] == "guest" else "host"
     try:
         return jobs.submit(username, session_id, prompt or "Describe this file.", params, file_name, lane=lane)
@@ -747,10 +789,11 @@ def submit_job(
     num_ctx: int = Form(8192),
     system_prompt: str = Form(""),
     think: bool = Form(False),
+    agent: chat_agents.Choice = Form(""),
     file: Optional[UploadFile] = File(None),
 ):
     """Queue a request for the GPU and return immediately. Follow it with /jobs/{id}/events."""
-    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think)
+    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think, agent)
     return _public_job(job)
 
 
@@ -990,27 +1033,40 @@ def model_roles():
 
 
 @app.get("/models/search")
-def search_models(q: str, hf_token: Optional[str] = None):
-    clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    return hf_manager.search_models(q, token=clean_token)
+def search_models(q: str, x_hf_token: str = Header("")):  # a header, because addresses end up in logs
+    return hf_manager.search_models(q, token=x_hf_token.strip() or None)
 
 
 @app.get("/models/files")
-def model_files(repo_id: str, hf_token: Optional[str] = None):
-    clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    return hf_manager.get_model_files(repo_id, token=clean_token)
+def model_files(repo_id: str, x_hf_token: str = Header("")):
+    return hf_manager.get_model_files(repo_id, token=x_hf_token.strip() or None)
 
 
 @app.post("/models/download")
 def download_model(repo_id: str = Form(...), filename: str = Form(...), hf_token: Optional[str] = Form(None)):
     clean_token = hf_token.strip() if hf_token and hf_token.strip() else None
-    dl_id = hf_manager.start_download(repo_id, filename, token=clean_token)
+    try:
+        dl_id = hf_manager.start_download(repo_id, filename, token=clean_token)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return {"download_id": dl_id}
 
 
 @app.get("/models/download/progress/{dl_id}")
 def download_progress(dl_id: str):
     return hf_manager.get_download_status(dl_id)
+
+
+@app.post("/models/download/cancel/{dl_id}")
+def cancel_download(dl_id: str):
+    return {"cancelled": hf_manager.cancel_download(dl_id)}
+
+
+@app.get("/models/presets")
+def model_presets():
+    """What fits this computer. Speeds are only given where they were measured on it."""
+    options = model_config.model_options()
+    return {"presets": model_config.presets(options), "models": options}
 
 
 @app.get("/models/downloaded")
@@ -1021,13 +1077,19 @@ def list_downloaded_models():
 @app.post("/models/pull")
 def pull_model(model_name: str = Form(...)):
     try:
-        result = subprocess.run(
-            [OLLAMA_COMMAND, "pull", model_name], capture_output=True, text=True, timeout=900, check=False
-        )
+        with egress.allowed(f"Model pull by Ollama (host): {model_name}"):  # on the record
+            with egress.starting_child():
+                result = ollama_guard.pull(
+                    OLLAMA_COMMAND, model_name, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=900,
+                )
     except (FileNotFoundError, subprocess.TimeoutExpired) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     if result.returncode != 0:
         raise HTTPException(status_code=502, detail=result.stderr or "Ollama pull failed")
+    good, found = setup_models.check_pull(model_name)
+    if not good:
+        raise HTTPException(status_code=502, detail=found)
     return {"success": True, "model_id": model_name, "output": result.stdout}
 
 
@@ -1038,15 +1100,20 @@ def load_downloaded_model(filename: str = Form(...)):
     file_path = os.path.abspath(os.path.join(downloaded_dir, safe_filename))
     if os.path.commonpath([downloaded_dir, file_path]) != downloaded_dir or not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="Downloaded model file not found")
+    try:
+        hf_manager.check_before_loading(safe_filename)
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     model_tag = os.path.splitext(safe_filename)[0].lower().replace("_", "-").replace(".", "-")
     modelfile_path = os.path.join(downloaded_dir, f"Modelfile.{model_tag}")
     try:
         with open(modelfile_path, "w", encoding="utf-8") as modelfile:
             modelfile.write(f"FROM ./{safe_filename}\n")
-        result = subprocess.run(
+        result = egress.run(
             [OLLAMA_COMMAND, "create", model_tag, "-f", os.path.basename(modelfile_path)],
             capture_output=True, text=True, cwd=downloaded_dir, timeout=180, check=False,
+            env=dict(os.environ, OLLAMA_HOST=model_config.OLLAMA_URL),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
@@ -1143,11 +1210,16 @@ def download_file(request: Request, session_id: str, file_name: str):
     return FileResponse(path=database_file_path, filename=safe_file_name, media_type="application/octet-stream")
 
 
+app.include_router(routes_web.router)
+
 # ----------------------------------------------------------------------------
 # The web app (built with `npm run build` in frontend-react). Served last, so
 # every API route above takes priority. Unknown paths fall back to index.html
 # so client-side navigation and the /#pair=... link work.
 # ----------------------------------------------------------------------------
+
+app.include_router(sandbox_router)
+app.include_router(table_examples.router)
 
 if WEB_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

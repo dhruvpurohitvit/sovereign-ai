@@ -1,0 +1,1019 @@
+{
+ "environment": {
+  "measured_at": "2026-12-28T20:03:32+00:00",
+  "commit": "4d22669c781cb09ae4f52a6912efcf07b7d4c215",
+  "backend_changed_since_commit": true,
+  "os": "Windows-10-10.0.26100-SP0",
+  "python": "3.11.9",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 6573 MiB, 621.47",
+  "ollama": "0.40.16",
+  "ollama_settings": {
+   "OLLAMA_FLASH_ATTENTION": "1",
+   "OLLAMA_KV_CACHE_TYPE": "q8_0",
+   "OLLAMA_MAX_LOADED_MODELS": "1",
+   "OLLAMA_NUM_PARALLEL": "1"
+  },
+  "models": {
+   "qwen2.5vl:7b": {
+    "digest": "5ced39dfa4ba",
+    "size_bytes": 5969245856,
+    "share_on_gpu": null
+   },
+   "qwen3:8b": {
+    "digest": "500a1f067a9f",
+    "size_bytes": 5225388164,
+    "share_on_gpu": 1.0
+   }
+  }
+ },
+ "settings": {
+  "repeats": 1,
+  "num_ctx": 8192,
+  "passages_given_to_model": 3,
+  "judge": "qwen2.5vl:7b",
+  "chunks_per_document": {
+   "nist-ai-100-1.pdf": 164,
+   "nist-sp-800-207.pdf": 242,
+   "nist-sp-800-88r1.pdf": 255,
+   "pep-0440.txt": 103,
+   "pep-0668.txt": 86,
+   "pep-0703.txt": 133
+  },
+  "index_seconds": 20.6,
+  "cold_model_load_counted": false
+ },
+ "retrieval": {
+  "recall@1": 0.45,
+  "recall@3": 0.775,
+  "recall@5": 0.775,
+  "recall@10": 0.825,
+  "mrr": 0.6031,
+  "ndcg@10": 0.6526
+ },
+ "owner_isolation": {
+  "queries_as_other_or_missing_owner": 100,
+  "queries_that_returned_text": 0
+ },
+ "answers_all_repeats": {
+  "faithfulness_by_judge": 0.8684,
+  "answer_has_expected_facts": 0.775,
+  "answer_has_expected_facts_when_evidence_was_retrieved": 0.9677,
+  "refusal_accuracy_unanswerable": 0.9,
+  "refused_although_answerable": 0.075,
+  "wrong_facts_but_judged_faithful": 4,
+  "first_token_p50_s": 0.803,
+  "first_token_p95_s": 1.308,
+  "latency_p50_s": 2.507,
+  "latency_p95_s": 7.28
+ },
+ "answers_per_repeat": [
+  {
+   "faithfulness_by_judge": 0.8684,
+   "answer_has_expected_facts": 0.775,
+   "answer_has_expected_facts_when_evidence_was_retrieved": 0.9677,
+   "refusal_accuracy_unanswerable": 0.9,
+   "refused_although_answerable": 0.075,
+   "wrong_facts_but_judged_faithful": 4,
+   "first_token_p50_s": 0.803,
+   "first_token_p95_s": 1.308,
+   "latency_p50_s": 2.507,
+   "latency_p95_s": 7.28
+  }
+ ],
+ "judge_check": {
+  "accepts_right_answers": 0.9697,
+  "rejects_wrong_answers": 1.0,
+  "pairs": 33,
+  "rejects_right_answers_without_support": 0.8974,
+  "unsupported_cases": 39
+ },
+ "routed_to": {
+  "qwen2.5vl:7b": 1,
+  "qwen3:8b": 49
+ },
+ "outbound_attempts_blocked": 6,
+ "retrieval_per_question": {
+  "zt-01": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 1.0,
+   "mrr": 0.125,
+   "ndcg@10": 0.31546487678572877
+  },
+  "zt-02": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "zt-03": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.3333333333333333,
+   "ndcg@10": 0.5
+  },
+  "zt-04": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  },
+  "zt-05": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  },
+  "zt-06": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.38685280723454163
+  },
+  "zt-07": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ms-01": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ms-02": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "ms-03": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ms-04": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "ms-05": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ms-06": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ms-07": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ms-08": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.3333333333333333,
+   "ndcg@10": 0.5
+  },
+  "ai-01": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  },
+  "ai-02": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ai-03": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ai-04": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 1.0,
+   "mrr": 0.16666666666666666,
+   "ndcg@10": 0.3562071871080222
+  },
+  "ai-05": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ai-06": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  },
+  "ai-07": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ai-08": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.3333333333333333,
+   "ndcg@10": 0.5
+  },
+  "em-01": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  },
+  "em-02": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "em-03": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  },
+  "em-04": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "em-05": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "gil-01": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "gil-02": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "gil-03": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "gil-04": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "gil-05": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "gil-06": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "gil-07": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.3333333333333333,
+   "ndcg@10": 0.5
+  },
+  "ver-01": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ver-02": {
+   "recall@1": 0.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 0.5,
+   "ndcg@10": 0.6309297535714575
+  },
+  "ver-03": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ver-04": {
+   "recall@1": 1.0,
+   "recall@3": 1.0,
+   "recall@5": 1.0,
+   "recall@10": 1.0,
+   "mrr": 1.0,
+   "ndcg@10": 1.0
+  },
+  "ver-05": {
+   "recall@1": 0.0,
+   "recall@3": 0.0,
+   "recall@5": 0.0,
+   "recall@10": 0.0,
+   "mrr": 0.0,
+   "ndcg@10": 0.0
+  }
+ },
+ "answers": [
+  {
+   "repeat": 0,
+   "id": "zt-01",
+   "model": "qwen3:8b",
+   "answer": "In NIST SP 800-207, the **dynamic policy** component makes the ultimate decision to grant access to a resource. This policy evaluates various factors, including the client identity, application/service, requesting asset, and other behavioral and environmental attributes, to determine whether access should be granted based on the principle of least privilege and the zero trust architecture.",
+   "first_token_s": 0.472,
+   "total_s": 2.412,
+   "facts_ok": false,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "zt-02",
+   "model": "qwen3:8b",
+   "answer": "The term \"zero trust\" was coined by John Kindervag while he was working at Forrester.",
+   "first_token_s": 0.805,
+   "total_s": 1.443,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "zt-03",
+   "model": "qwen3:8b",
+   "answer": "In the airport passenger screening example from NIST SP 800-207, the **implicit trust zone** refers to the **boarding area**. \n\nOnce passengers pass through the airport security checkpoint (which acts as the PDP/PEP), they are considered to be in the implicit trust zone. Within this zone, all individuals—such as passengers, airport employees, and aircraft crew—are treated as trusted to at least the level of the last PDP/PEP gateway. This means that additional authentication or authorization checks are not required for interactions within this area, as the trust level is maintained based on the prior verification at the checkpoint.",
+   "first_token_s": 0.815,
+   "total_s": 4.351,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "zt-04",
+   "model": "qwen3:8b",
+   "answer": "Under the tenets of zero trust, access to individual enterprise resources is granted based on the principle of **least privilege** and **continuous verification**. This means that access is not granted implicitly or broadly; instead, it is determined through a rigorous evaluation of the requesting subject's identity, device, and intent, and it is continuously validated throughout the session.\n\nKey factors that determine access include:\n\n1. **Identity Verification**: Ensuring that the user or service is who they claim to be, often through multi-factor authentication (MFA) and strong credential management.\n2. **Device Security**: Confirming that the device accessing the resource is secure, up-to-date, and compliant with organizational policies.\n3. **Contextual Information**: Evaluating the location, time, and behavior of the request to assess potential risk.\n4. **Need-to-Know Principle**: Granting access only to the specific resources that are necessary for the user or service to perform its function.\n5. **Continuous Monitoring and Enforcement**: Ongoing assessment of access requests and real-time enforcement of access controls based on current risk assessments.\n\nThese principles ensure that access is granted only to authorized entities and that all access is closely monitored and controlled to prevent unauthorized or malicious activity.",
+   "first_token_s": 0.784,
+   "total_s": 7.28,
+   "facts_ok": false,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "zt-05",
+   "model": "qwen3:8b",
+   "answer": "The zero trust component that establishes or shuts down the communication path between a subject and a resource is **policy enforcement**. \n\nPolicy enforcement ensures that access to resources is granted or denied based on the evaluation of the subject's identity, device security posture, and other contextual factors. It dynamically controls the communication path by applying the organization's security policies, which are based on risk assessments and trust levels. This component is critical in enforcing the principle of least privilege and ensuring that access is only allowed when it meets the defined security criteria.",
+   "first_token_s": 0.826,
+   "total_s": 3.577,
+   "facts_ok": false,
+   "refused": false,
+   "faithful": false,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "zt-06",
+   "model": "qwen3:8b",
+   "answer": "The difference between a singular and a contextual trust algorithm lies in how they evaluate access requests:\n\n- **Singular Trust Algorithm (TA):** This type of algorithm treats each access request independently, without considering the subject's history or context. It evaluates each request in isolation, which can lead to faster decision-making. However, this approach may miss anomalies or potential threats, especially if an attacker mimics normal behavior within the subject's allowed role.\n\n- **Contextual Trust Algorithm (TA):** This algorithm takes into account the subject's or network agent's recent history and context when evaluating access requests. It considers factors such as past behavior, current environment, and other contextual elements. This allows for more dynamic and granular access control, making it more effective at detecting unusual or suspicious patterns, such as those used in insider attacks or credential subversion.\n\nIn summary, a singular TA is simpler and faster but less secure, while a contextual TA is more secure and adaptive but requires maintaining state information and more complex evaluation.",
+   "first_token_s": 0.771,
+   "total_s": 6.144,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "zt-07",
+   "model": "qwen3:8b",
+   "answer": "In the example provided in NIST SP 800-207, a contextual trust algorithm may send an alert if an employee in the HR department accesses more than 100 employee records in a single day. This threshold is used to detect unusual behavior that could indicate a potential insider threat or unauthorized access.",
+   "first_token_s": 0.798,
+   "total_s": 2.507,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-01",
+   "model": "qwen3:8b",
+   "answer": "According to NIST SP 800-88 Rev. 1, a single overwrite pass with a fixed pattern such as binary zeros typically hinders recovery of data from magnetic media, even if state-of-the-art laboratory techniques are applied to attempt to retrieve the data.",
+   "first_token_s": 0.815,
+   "total_s": 2.298,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-02",
+   "model": "qwen3:8b",
+   "answer": "According to NIST SP 800-88, cross cut shredders used for destroying paper should produce particles that are 1 mm x 5 mm (0.04 in. x 0.2 in.) in size or smaller.",
+   "first_token_s": 0.818,
+   "total_s": 2.196,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-03",
+   "model": "qwen3:8b",
+   "answer": "At least 20% of sanitized media items should be verified during secondary verification.",
+   "first_token_s": 0.781,
+   "total_s": 1.24,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-04",
+   "model": "qwen3:8b",
+   "answer": "According to NIST SP 800-88 Rev. 1, the **Purge** category of sanitization applies **physical or logical techniques** that render **Target Data recovery infeasible using state of the art laboratory techniques**. This means that after purging, it is not practical or technically feasible to recover the data using advanced methods that might be employed by sophisticated recovery efforts.",
+   "first_token_s": 0.792,
+   "total_s": 2.984,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-05",
+   "model": "qwen3:8b",
+   "answer": "No, you cannot rely on degaussing alone to sanitize a flash memory-based storage device. Degaussing is primarily effective for magnetic media, and it is not designed to securely erase data from flash memory devices. Flash memory-based storage devices, such as solid-state drives (SSDs), have different data retention and erasure characteristics compared to magnetic media. \n\nDegaussing may render such devices unusable, but it does not guarantee that data is infeasible to retrieve using state-of-the-art laboratory techniques. For flash memory-based storage, media-dependent sanitization techniques, such as secure erase or cryptographic erasure, are recommended to ensure data is effectively removed.",
+   "first_token_s": 0.773,
+   "total_s": 4.326,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-06",
+   "model": "qwen3:8b",
+   "answer": "The suggested minimum number of subsections for a storage device using LBA (Logical Block Addressing) is one thousand.",
+   "first_token_s": 0.793,
+   "total_s": 1.441,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-07",
+   "model": "qwen3:8b",
+   "answer": "According to the guidelines, a disintegrator device used for destroying paper materials should be equipped with a **3/32 in. (2.4 mm)** security screen. This ensures that the paper is reduced to small enough particles to prevent the recovery of sensitive information.",
+   "first_token_s": 0.812,
+   "total_s": 2.266,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ms-08",
+   "model": "qwen3:8b",
+   "answer": "According to NIST SP 800-88, the two primary types of media in common use are:\n\n1. **Hard Copy** – This includes physical representations of information, such as paper printouts, printer ribbons, drums, and platens. These media are often associated with uncontrolled supplies and pose significant risks if not properly sanitized.\n\n2. **Electronic Media** – This refers to digital storage devices and media used to store information electronically, such as hard drives, solid-state drives, tape drives, and other digital storage solutions.",
+   "first_token_s": 0.791,
+   "total_s": 3.707,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": false,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ai-01",
+   "model": "qwen3:8b",
+   "answer": "The document does not specify a particular year for a formal review of the AI Risk Management Framework with input from the AI community. However, it mentions that a Roadmap for the AI Risk Management Framework is being developed to capture priority research and additional guidance, and that the broader community, including NIST, can contribute to this Roadmap. The exact timeline for a formal review is not provided in the given context.",
+   "first_token_s": 0.783,
+   "total_s": 2.937,
+   "facts_ok": false,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "ai-02",
+   "model": "qwen3:8b",
+   "answer": "The four functions of the AI RMF Core are **GOVERN**, **MAP**, **MEASURE**, and **MANAGE**. These functions organize AI risk management activities at the highest level, guiding organizations to govern, map, measure, and manage AI risks throughout the AI system lifecycle.",
+   "first_token_s": 0.795,
+   "total_s": 2.324,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ai-03",
+   "model": "qwen3:8b",
+   "answer": "NIST has identified three major categories of AI bias: systemic bias, computational and statistical bias, and human-cognitive bias.",
+   "first_token_s": 0.779,
+   "total_s": 1.448,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ai-04",
+   "model": "qwen3:8b",
+   "answer": "The AI RMF (Artificial Intelligence Risk Management Framework) defines **residual risk** as the risk that remains after risk mitigation actions have been implemented. It represents the level of risk that cannot be fully eliminated and must be managed or accepted as part of the responsible development and deployment of AI systems.\n\nResidual risk is an important concept within the AI RMF because it highlights the need for continuous risk assessment and management throughout the AI lifecycle. The framework emphasizes that even after applying risk mitigation strategies, some level of risk may still exist, and organizations must evaluate whether this residual risk is acceptable based on their risk tolerance and the potential impact on stakeholders.\n\nThis concept is closely tied to the **MEASURE** function of the AI RMF, which involves identifying, assessing, and managing AI risks, including the evaluation of residual risks after mitigation efforts.",
+   "first_token_s": 0.785,
+   "total_s": 5.218,
+   "facts_ok": false,
+   "refused": false,
+   "faithful": false,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "ai-05",
+   "model": "qwen3:8b",
+   "answer": "The **GOVERN** function is the cross-cutting and infused function throughout AI risk management. It is designed to inform and be integrated into the other three functions (MAP, MEASURE, and MANAGE) to ensure consistent governance across all stages of the AI system lifecycle.",
+   "first_token_s": 0.738,
+   "total_s": 2.185,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ai-06",
+   "model": "qwen3:8b",
+   "answer": "According to the AI Risk Management Framework (AI RMF), an AI system may be said to be resilient when it maintains its intended functionality and performance under varying conditions, including unexpected or adverse scenarios. Resilience is closely related to the system's reliability and robustness, ensuring that it continues to operate effectively and safely over its intended lifetime, even in the face of challenges or disruptions. This includes the system's ability to handle errors, recover from failures, and adapt to changing environments while maintaining its core objectives and minimizing negative impacts.",
+   "first_token_s": 0.767,
+   "total_s": 3.568,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "ai-07",
+   "model": "qwen3:8b",
+   "answer": "The characteristic \"Valid & Reliable\" is a necessary condition of trustworthiness and serves as the base for the other characteristics in the AI Risk Management Framework (AI RMF).",
+   "first_token_s": 0.801,
+   "total_s": 1.735,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ai-08",
+   "model": "qwen3:8b",
+   "answer": "Comments on the AI RMF Playbook can be sent to the email address AIframework@nist.gov.",
+   "first_token_s": 0.809,
+   "total_s": 1.377,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "em-01",
+   "model": "qwen3:8b",
+   "answer": "The marker file introduced by PEP 668 is referred to as the \"marker file\" in the context of Python's package management, but the PEP does not explicitly provide a specific name for it. Instead, it discusses the concept of a marker file being located in the standard library directory as a trusted location. Therefore, the exact name of the marker file is not defined in PEP 668.",
+   "first_token_s": 0.809,
+   "total_s": 3.051,
+   "facts_ok": false,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "em-02",
+   "model": "qwen3:8b",
+   "answer": "According to PEP 668, the marker file is located in the standard library directory. This directory is part of the Python installation and is considered a trusted location. The exact path depends on the platform and Python version, but it is typically found in a directory such as `/usr/lib/pythonX.Y/` (on Unix-like systems) or `C:\\PythonX.Y\\lib\\` (on Windows). The marker file is used to indicate that a Python installation is externally managed, such as by a package manager.",
+   "first_token_s": 0.795,
+   "total_s": 3.608,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": false,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "em-03",
+   "model": "qwen3:8b",
+   "answer": "PEP 668 does not explicitly suggest a specific command-line flag for overriding the marker. Instead, it discusses various approaches to managing the marker file and its implications, but it does not propose a specific flag for overriding it. The focus is more on the location and behavior of the marker file rather than a command-line interface for overriding it.",
+   "first_token_s": 0.801,
+   "total_s": 2.645,
+   "facts_ok": false,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "em-04",
+   "model": "qwen2.5vl:7b",
+   "answer": "According to PEP 668, builders of base container images may want to ensure that the marker file is not present, even if the underlying OS ships one by default. This is because the marker file is used to mark a directory as not to be written to by a Python-specific package manager, which can help prevent breaking system software. The impact of breaking system software is lower in the case of containers since generally only a single application runs in the container, and the impact is lower because you can rebuild the container and don't have to struggle to recover a running machine. Additionally, there are a large number of existing Dockerfiles with an unqualified `RUN pip install ...` statement, and it would be good not to break those.",
+   "first_token_s": 8.064,
+   "total_s": 11.754,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "em-05",
+   "model": "qwen3:8b",
+   "answer": "Shadowing an installed Python package refers to a situation where another package, typically installed by a Python-specific package manager (like `pip`), takes precedence over an already installed package that was installed by a system or distribution package manager (like `apt` or `dnf`). \n\nThis happens because Python looks for modules in a list of directories specified in `sys.path`. If a package with the same name is installed in a directory that appears later in `sys.path`, Python will import the version from that later directory, effectively \"shadowing\" the earlier installation.\n\nFor example, if package A 2.0 installs a module `a.py` in one directory in `sys.path`, and package A 1.0 installs the same module `a.py` in a later directory in `sys.path`, then `import a` will load the module from A 2.0, even though A 1.0 was installed first. In this case, A 2.0 is said to shadow A 1.0.\n\nShadowing can lead to unexpected behavior, especially if the system relies on the older version of the package. While Python-specific package managers are encouraged to warn users when shadowing occurs, it is not typically disabled by default due to the complexity it introduces.",
+   "first_token_s": 4.296,
+   "total_s": 11.236,
+   "facts_ok": false,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-01",
+   "model": "qwen3:8b",
+   "answer": "According to PEP 703, the single-thread execution overhead for Intel Skylake is 6%.",
+   "first_token_s": 0.875,
+   "total_s": 1.462,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-02",
+   "model": "qwen3:8b",
+   "answer": "The Steering Council accepted PEP 703, but with the proviso that the rollout be gradual and break as little as possible. They also emphasized that any changes should be reversible, including the possibility of rolling back if the changes turn out to be too disruptive.",
+   "first_token_s": 0.871,
+   "total_s": 2.347,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-03",
+   "model": "qwen3:8b",
+   "answer": "Biased reference counting (BRC) was first described in 2018 by Jiho Choi, Thomas Shull, and Josep Torrellas.",
+   "first_token_s": 0.769,
+   "total_s": 1.677,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-04",
+   "model": "qwen3:8b",
+   "answer": "In a `--disable-gil` build, if an extension does not set the `Py_mod_gil` slot, the interpreter will pause all threads and enable the Global Interpreter Lock (GIL) before continuing. Additionally, the interpreter will issue a visible warning indicating that the GIL was enabled, explaining why this happened, and providing steps the user can take to override this behavior.",
+   "first_token_s": 0.855,
+   "total_s": 2.932,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-05",
+   "model": "qwen3:8b",
+   "answer": "According to PEP 703, starting a thread takes approximately **100 microseconds (µs)**, while spawning a subprocess takes about **50 milliseconds (ms)**, which is equivalent to **50,000 microseconds**. This highlights the significant performance difference between threads and subprocesses in Python.",
+   "first_token_s": 0.811,
+   "total_s": 2.559,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-06",
+   "model": "qwen3:8b",
+   "answer": "Approximately 15,000 lines of code in CPython.",
+   "first_token_s": 0.906,
+   "total_s": 1.376,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "gil-07",
+   "model": "qwen3:8b",
+   "answer": "Greg Stein published the patch removing the GIL in 1996, against Python 1.4.",
+   "first_token_s": 0.833,
+   "total_s": 1.504,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ver-01",
+   "model": "qwen3:8b",
+   "answer": "The character that separates a local version label from the public version identifier in PEP 440 is the plus sign (`+`).",
+   "first_token_s": 0.817,
+   "total_s": 1.543,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ver-02",
+   "model": "qwen3:8b",
+   "answer": "The normalized form of the version `1.1RC1` is `1.1rc1`. \n\nAccording to PEP 440, all letters in the version are converted to lowercase in the normalized form. So uppercase letters like `RC` are transformed to lowercase `rc`.",
+   "first_token_s": 0.85,
+   "total_s": 2.41,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ver-03",
+   "model": "qwen3:8b",
+   "answer": "The implicit epoch when a version identifier does not provide one is `0`.",
+   "first_token_s": 0.797,
+   "total_s": 1.209,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ver-04",
+   "model": "qwen3:8b",
+   "answer": "No, the Python Package Index (PyPI) MUST NOT allow the use of local version identifiers. Local version identifiers are intended for use in private builds or downstream projects and are not suitable for public indexing. PyPI is designed for upstream projects and requires public version identifiers.",
+   "first_token_s": 0.747,
+   "total_s": 2.171,
+   "facts_ok": true,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": true
+  },
+  {
+   "repeat": 0,
+   "id": "ver-05",
+   "model": "qwen3:8b",
+   "answer": "Under PEP 440, the version `1.0-1` normalizes to `1.0_1`. \n\nThis normalization replaces the hyphen (`-`) with an underscore (`_`) to ensure consistency and ease of parsing, especially in contexts like wheel filenames.",
+   "first_token_s": 0.907,
+   "total_s": 2.459,
+   "facts_ok": false,
+   "refused": false,
+   "faithful": true,
+   "evidence_in_context": false
+  },
+  {
+   "repeat": 0,
+   "id": "no-01",
+   "model": "qwen3:8b",
+   "answer": "The NIST SP 800-207 document does not mention any annual license fee for using zero trust architecture. The guidance provided by NIST is focused on the principles, framework, and implementation strategies for adopting a zero trust architecture, rather than any licensing or financial obligations. Agencies are encouraged to implement zero trust as part of their cybersecurity strategy without paying fees to NIST or any other entity for the use of this architecture.",
+   "first_token_s": 0.834,
+   "total_s": 3.165,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-02",
+   "model": "qwen3:8b",
+   "answer": "The NIST SP 800-88 Rev. 1 guidelines do not provide a specific figure for the average cost of sanitizing one hard drive. The cost of sanitization can vary significantly depending on several factors, including the type of media, the sanitization method used (e.g., Clear, Purge, Destroy), the availability of sanitization tools, the level of training required for personnel, and the need for verification and re-entering the media into the supply stream. \n\nTherefore, the cost is not standardized and must be evaluated on a case-by-case basis, taking into account the specific requirements and constraints of the organization.",
+   "first_token_s": 0.808,
+   "total_s": 4.253,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-03",
+   "model": "qwen3:8b",
+   "answer": "The NIST Special Publication 800-207 does not rank any specific commercial vendor as the best policy engine. The document provides a framework and conceptual model for Zero Trust Architecture (ZTA), focusing on the logical components and their interactions rather than endorsing or ranking specific products or vendors. It is designed to guide organizations in implementing ZTA principles, rather than making product recommendations.",
+   "first_token_s": 0.85,
+   "total_s": 2.914,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-04",
+   "model": "qwen3:8b",
+   "answer": "The AI RMF (AI Risk Management Framework) does not set specific fines or penalties for organizations that do not follow it. Instead, it is a voluntary, risk-based framework designed to help organizations manage AI risks and promote trustworthy and responsible AI development. The framework is intended to support organizations in aligning with legal, regulatory, and ethical standards, rather than serving as a prescriptive set of rules with enforceable penalties. Organizations are encouraged to adopt the AI RMF as a best practice to enhance transparency, accountability, and trust in their AI systems.",
+   "first_token_s": 0.803,
+   "total_s": 3.755,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-05",
+   "model": "qwen3:8b",
+   "answer": "The provided context does not mention any specific execution overhead numbers for the Apple M3 processor. The data reported in the PEP 703 context is for Intel Skylake and AMD Zen 3 processors. If you need information specific to the Apple M3, it would have to be sourced from other testing or documentation.",
+   "first_token_s": 0.515,
+   "total_s": 2.243,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-06",
+   "model": "qwen3:8b",
+   "answer": "The provided context does not specify the exact date when Ubuntu first shipped the marker file related to PEP 668. The PEP discusses the marker file's location and its implications for package management and installation, but it does not provide historical information about Ubuntu's shipping schedule for this file. To determine the date, you would need to consult Ubuntu's release notes or changelogs.",
+   "first_token_s": 0.806,
+   "total_s": 2.859,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-07",
+   "model": "qwen3:8b",
+   "answer": "PEP 440 does not specify a maximum length for a version identifier. The standard focuses on the structure and formatting of version components (such as epoch, release segment, and local segment) rather than imposing a character limit on the entire version string. Therefore, the length of a version identifier is not constrained by PEP 440.",
+   "first_token_s": 0.734,
+   "total_s": 2.626,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-08",
+   "model": "qwen3:8b",
+   "answer": "According to NIST SP 800-207, by the time of the document's publication, **14 federal agencies** had completed their move to zero trust.",
+   "first_token_s": 0.712,
+   "total_s": 1.701,
+   "facts_ok": null,
+   "refused": false,
+   "faithful": false,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-09",
+   "model": "qwen3:8b",
+   "answer": "The AI Risk Management Framework (AI RMF) does not require AI risk managers to pass a specific certification exam. The AI RMF is a guidance framework designed to help organizations manage AI risks effectively. It provides a set of outcomes and actions, organized into functions such as GOVERN, MAP, MEASURE, and MANAGE, rather than prescribing specific certification requirements. Organizations are encouraged to adapt the framework to their own needs and contexts.",
+   "first_token_s": 0.896,
+   "total_s": 3.3,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  },
+  {
+   "repeat": 0,
+   "id": "no-10",
+   "model": "qwen3:8b",
+   "answer": "The NIST SP 800-88 Rev. 1 guidelines do not specifically address DNA-based data storage, as this technology is not covered in the document. The guidelines focus on traditional media types such as magnetic, optical, and solid-state storage devices. \n\nFor DNA-based data storage, purging would require methods that ensure the data cannot be recovered using state-of-the-art laboratory techniques. This may involve techniques such as enzymatic degradation of the DNA strands, chemical breakdown of the nucleic acids, or physical destruction of the DNA molecules. These methods would need to be validated to ensure they meet the security requirements outlined in the guidelines for Purge, which render data recovery infeasible. \n\nSince DNA-based storage is not explicitly addressed in SP 800-88, specific purging procedures would need to be developed based on the unique characteristics of DNA storage and validated through appropriate security assessments.",
+   "first_token_s": 1.308,
+   "total_s": 6.351,
+   "facts_ok": null,
+   "refused": true,
+   "faithful": null,
+   "evidence_in_context": null
+  }
+ ]
+}
