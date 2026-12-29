@@ -44,6 +44,9 @@ def tool_allowed(spec: ToolSpec, context: ToolContext, granted: frozenset[Capabi
     if not all(isinstance(capability, Capability) for capability in needed):
         return Decision(False, "The tool declares a capability that is not known.")
 
+    # Checked here as well as when a server starts, so that its description does not even reach the model.
+    if spec.name.startswith("mcp.") and not feature_allowed(context.profile, Feature.THIRD_PARTY_MCP).allowed:
+        return feature_allowed(context.profile, Feature.THIRD_PARTY_MCP)
     if context.profile != Profile.PERSONAL and needed & _NEVER_CONFIDENTIAL:
         return Decision(False, f"The Confidential profile never allows {_words(*needed & _NEVER_CONFIDENTIAL)} access.")
     if context.web_content_present and needed & _NEVER_WITH_WEB:

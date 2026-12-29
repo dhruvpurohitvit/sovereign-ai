@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
+import ToolSteps from "../agents/ToolSteps";
 import CodeBlock from "../sandbox/CodeBlock";
 import { looksLikePython, splitAnswer } from "../sandbox/codeBlocks";
 
-function Message({ message }) {
+function Message({ message, sessionId }) {
   const { generatedCode, toolResult } = message;
   return (
     <article className={`message ${message.role}`}>
@@ -11,16 +12,17 @@ function Message({ message }) {
         {message.role !== "assistant" ? message.content : splitAnswer(message.content || "").map((part, index) => (
           // The code is part of the key, so that output never stays under another block.
           part.type === "code"
-            ? <CodeBlock key={`${index}-${part.text}`} code={part.text} python={part.python} />
+            ? <CodeBlock key={`${index}-${part.text}`} code={part.text} python={part.python} sessionId={sessionId} />
             : <div key={index}>{part.text}</div>
         ))}
       </div>
+      <ToolSteps steps={message.toolSteps} sessionId={sessionId} />
       {message.attachment && <small className="file-pill">📎 {message.attachment}</small>}
       {message.selectedModel && <small className="model-chip">{message.selectedModel}</small>}
       {generatedCode && generatedCode.trim() !== (message.content || "").trim() && (
         <details>
           <summary>Generated code</summary>
-          <CodeBlock key={generatedCode} code={generatedCode} python={looksLikePython(generatedCode)} />
+          <CodeBlock key={generatedCode} code={generatedCode} python={looksLikePython(generatedCode)} sessionId={sessionId} />
         </details>
       )}
       {toolResult && toolResult.execution_required !== false && (
@@ -66,7 +68,7 @@ function PendingAnswer({ job }) {
   );
 }
 
-export default function MessageList({ messages, busy, activeJob }) {
+export default function MessageList({ messages, busy, activeJob, sessionId }) {
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -84,7 +86,7 @@ export default function MessageList({ messages, busy, activeJob }) {
         </div>
       )}
       {messages.map((message, index) => (
-        <Message key={`${message.role}-${index}`} message={message} />
+        <Message key={`${message.role}-${index}`} message={message} sessionId={sessionId} />
       ))}
       {busy && <PendingAnswer job={activeJob} />}
       <div ref={endRef} />

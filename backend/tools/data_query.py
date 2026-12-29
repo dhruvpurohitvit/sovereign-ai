@@ -89,6 +89,8 @@ _LOOKS_NUMERIC = re.compile(
 _SEPARATOR_LINE = re.compile(r'"?sep=([,;\t|])"?[ \t]*(?:\r\n|\r|\n|$)', re.IGNORECASE)
 _LOADER_VERSION = 2  # raise it when the same file would load differently, so saved tables are made again
 _MAX_WARNINGS = 10
+_HEAD_BYTES = 64 * 1024  # where the titles are looked for
+MAX_TITLES_CHARS = 1_000  # of one file, in the normal chat
 
 _TOKEN = re.compile(
     r"""--[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/)?|"(?:[^"]|"")*"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\[[^\]]*\]"""
@@ -154,6 +156,64 @@ def _own_file(path: str | os.PathLike, owner: str) -> str:
     return path
 
 
+def _decode(data: bytes) -> tuple[str, str]:
+    """The text and the encoding it was read with."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace"), "utf-16"
+    try:
+        return data.decode("utf-8-sig"), "utf-8"
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace"), "cp1252"  # what Excel writes on Western Windows
+
+
+def _separator(line: str) -> str:
+    return max(",;\t|", key=lambda mark: len(next(csv.reader([line], delimiter=mark, skipinitialspace=True), [])))
+
+
+def describe_titles(path: str | os.PathLike) -> str:
+    """
+    The titles in the first line of a CSV file, spelled as in the file, and what code needs to know to open it.
+    Reads only the start of the file, so it is cheap enough for every message. "" when there is nothing usable.
+    """
+    try:
+        with open(path, "rb") as file:
+            data = file.read(_HEAD_BYTES + 1)
+    except OSError:
+        return ""
+    if len(data) > _HEAD_BYTES:  # not in the middle of a line, or of a character
+        data = data[:data.rfind(b"\n") + 1]
+    text, encoding = _decode(data)
+    named = _SEPARATOR_LINE.match(text)
+    if named:
+        text = text[named.end():]
+    text = text.lstrip("\r\n")
+    if not text.strip() or "\0" in text:
+        return ""
+    try:
+        separator = named[1] if named else _separator(text.splitlines()[0])
+        titles = next(csv.reader(io.StringIO(text, newline=""), delimiter=separator))
+    except csv.Error:
+        return ""
+    shown, left = [], MAX_TITLES_CHARS
+    for title in titles:
+        left -= len(title) + 4
+        if left < 0:
+            break
+        shown.append(title)
+    if not shown:  # an open quotation mark, or a file that is no table
+        return ""
+    notes = [f"Column titles: {json.dumps(shown, ensure_ascii=False)}"]
+    if len(shown) < len(titles):
+        notes.append(f"{len(titles) - len(shown)} more titles are not shown")
+    if separator != ",":
+        notes.append(f"Separator: {json.dumps(separator)}")
+    if encoding != "utf-8":
+        notes.append(f"Encoding: {encoding}")
+    if named:
+        notes.append("The line above the titles only names the separator and must be skipped")
+    return ". ".join(notes) + "."
+
+
 def _parse(data: bytes, source: str) -> tuple[str, list[str], list[list]]:
     """Separator, column titles and rows."""
     if source.lower().endswith((".xlsx", ".xls")) or data.startswith(b"PK\x03\x04"):
@@ -163,13 +223,7 @@ def _parse(data: bytes, source: str) -> tuple[str, list[str], list[list]]:
     if len(data) > MAX_FILE_BYTES:
         raise TableError(f"The file is larger than {MAX_FILE_BYTES // 1024 ** 2} MB.")
 
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = data.decode("utf-16", errors="replace")
-    else:
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("cp1252", errors="replace")  # what Excel writes on Western Windows
+    text, _ = _decode(data)
     if "\0" in text:
         raise TableError("The file is not a text file.")
 
@@ -183,8 +237,7 @@ def _parse(data: bytes, source: str) -> tuple[str, list[str], list[list]]:
     cells = width = 0
     line = 1 + bool(named)  # where the next row starts
     try:
-        separator = named[1] if named else max(
-            ",;\t|", key=lambda mark: len(next(csv.reader([first], delimiter=mark, skipinitialspace=True), [])))
+        separator = named[1] if named else _separator(first)
         # strict: otherwise a quotation mark that is never closed takes all following rows into one cell.
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator, skipinitialspace=True, strict=True)
         for row in reader:

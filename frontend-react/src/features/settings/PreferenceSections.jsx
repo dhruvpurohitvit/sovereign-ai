@@ -52,7 +52,6 @@ export default function PreferenceSections({ form, update, models }) {
             <option value="settings">Settings</option>
           </select>
         </label>
-        <label>Session retention (days)<input type="number" min="1" max="3650" {...bind("session_retention_days")} /></label>
       </section>
     </>
   );

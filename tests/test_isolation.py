@@ -357,3 +357,19 @@ def test_the_folder_with_accounts_and_audit_log_is_never_shared(tmp_path, monkey
             isolation._check(ChildSpec("test", SORT, readable=(str(folder),)))
     if WINDOWS or sys.platform == "linux":
         isolation._check(ChildSpec("test", SORT, readable=(str(tmp_path / "project" / "other"),)))
+
+
+GRANTS = """
+import sys
+from backend import isolation
+for number in range(12):
+    isolation._icacls(sys.argv[1], "/grant", f"*S-1-15-2-{sys.argv[2]}-{number}-1-1-1-1-1:(OI)(CI)RX")
+"""
+
+
+@pytest.mark.skipif(not WINDOWS, reason="only Windows changes the permissions of folders")
+def test_two_sovereigns_do_not_undo_each_others_permissions(tmp_path):
+    others = [subprocess.Popen([sys.executable, "-c", GRANTS, str(tmp_path), str(who)], cwd=ROOT) for who in (1, 2, 3)]
+    assert [other.wait(120) for other in others] == [0, 0, 0]
+    icacls = os.path.join(SYSTEM32, "icacls.exe")
+    assert subprocess.run([icacls, str(tmp_path)], capture_output=True, text=True).stdout.count("S-1-15-2-") == 36

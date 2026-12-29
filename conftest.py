@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 
 # Tests run against a throwaway database, never the real one in storage/.
@@ -6,8 +7,13 @@ os.environ.setdefault("SOVEREIGN_DB_PATH", os.path.join(tempfile.mkdtemp(prefix=
 
 os.environ.setdefault("SOVEREIGN_WARM_UP", "0")  # no Ollama in tests
 
+if "SOVEREIGN_DATABASE_URL" in os.environ:  # the same tests on PostgreSQL, one schema for each database file
+    os.environ["SOVEREIGN_TEST_SCHEMAS"] = "1"
+
 import pytest  # noqa: E402
 
+
+from backend import store  # noqa: E402
 from backend.auth import hash_password  # noqa: E402
 from backend.db import DEFAULT_DB_PATH, db  # noqa: E402
 from backend.sharing import Sharing  # noqa: E402
@@ -36,6 +42,29 @@ def own_list_of_unverified_models(monkeypatch, tmp_path_factory):
     from backend import model_config
 
     monkeypatch.setattr(model_config, "UNVERIFIED", tmp_path_factory.mktemp("models") / "unverified.json")
+
+
+@pytest.fixture(autouse=True)
+def close_document_indexes():
+    """Chroma keeps every index open for good, and Windows allows a process only 512 open files."""
+    def systems():
+        chroma = sys.modules.get("chromadb.api.shared_system_client")
+        return chroma.SharedSystemClient._identifier_to_system if chroma else {}
+
+    before = set(systems())
+    yield
+    rag = sys.modules.get("backend.rag_engine")
+    engine = rag.rag_engine if rag else None
+    for name in set(systems()) - before:
+        if engine is None or engine.client._identifier != name:
+            systems().pop(name).stop()
+
+
+@pytest.fixture(autouse=True)
+def close_waiting_connections():
+    """Every database file of a test has its own waiting connections to PostgreSQL, which allows 100 in all."""
+    yield
+    store.use(store.postgres)
 
 
 @pytest.fixture
