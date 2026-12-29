@@ -12,7 +12,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 2 | Models chosen by measuring the hardware | Not started |
 | 3 | Lightweight concurrent agents | Not started |
 | 4 | Sandboxed Python without Docker | Not started |
-| 5 | Optional web search | Not started |
+| 5 | Optional web search | In progress: built, off until a provider and a confinement are chosen |
 | 6 | Local coding agent | Not started |
 | 7 | Voice and desktop | Not started |
 | 8 | Organisation readiness | Not started |
@@ -152,6 +152,8 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 - Absent in Confidential. In Personal: off by default, switches itself off, and shows a visible indicator.
 - No query leaves without the user seeing its exact text. The broker refuses private addresses, also after a redirect.
 - Write, execute and desktop tools are refused while web text is in context (tested).
+- **Off until two decisions are made:** the search provider, and how the operating system confines the process that fetches
+  pages (threat 3 in [THREAT_MODEL.md](THREAT_MODEL.md)). The settings are described in `backend/websearch/settings.py`.
 
 ### Phase 6: coding agent
 - `sovereign code <folder>` reviews read-only by default. Each write and each command needs approval, on its own branch.

@@ -82,10 +82,26 @@ as that user.
 
 ### 3. Exfiltration through search queries (Phase 5)
 
-A search query can carry a name, a diagnosis or a sentence from a document. **Plan:** the search agent has no access to
-documents, history, files or memory. The exact query is shown for approval, and ordinary code blocks queries that
-contain personal data or text matching private documents. This filter will miss paraphrases, so the approval and the
-"unavailable in Confidential" rule are the real controls.
+A search query can carry a name, a diagnosis or a sentence from a document. What stands in the way (all tested):
+
+- **It does not exist by default.** In Confidential there are no routes, no tool and nothing on the screen. In Personal it
+  also needs `SOVEREIGN_WEB_SEARCH=1`, a search provider, and the owner's switch, which ends by itself after at most 4 hours.
+- **Only a click sends.** The app shows the exact text and where it goes. The model may propose a query with a tool, but
+  it never learns the id that approves one. An approval works once, for one user, one chat and one text.
+- **Ordinary code refuses** personal numbers, secrets, and five words in a row from the user's documents and chat files.
+- **A separate process fetches.** It gets one approved address, no documents and no history. It refuses private addresses,
+  also after a redirect.
+- **Web text marks the chat.** From then on that chat runs no code and creates no files. The mark is kept on the server.
+
+**What remains:**
+
+- A paraphrase, a single name or a translation passes the filter. The person who approves is the real control.
+- Text in pictures, and in PDFs that could not be indexed, is not compared.
+- The name of the site is visible to the DNS provider.
+- **The fetching process is not confined by the operating system.** Every other child process must prove that it has no network
+  (rule 2), and this one cannot, because the network is its job. If a fault in Python or OpenSSL let a web page take it over,
+  it could read the user's files and send them anywhere. That is why it stays off behind a setting of its own until the
+  owner has chosen a way to confine it.
 
 ### 4. Prompt injection
 
