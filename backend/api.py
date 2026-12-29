@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import egress, model_config, ollama_guard, pairing, routes_web, setup_models
+from backend import chat_agents, egress, model_config, ollama_guard, pairing, routes_web, setup_models
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -141,6 +141,9 @@ def run_agent_job(job: dict, emit) -> dict:
             log.error(f"RAG ingestion failed for job {job['job_id']}: {error}")
             emit("warning", "Could not index the document; answering without it")
 
+    if params.get("agent"):  # "Use tools" for this message
+        return chat_agents.run(job, emit)
+
     def on_token(kind: str, text: str) -> None:
         if kind == "thinking":
             emit("stage", "Thinking it through")
@@ -215,6 +218,7 @@ async def lifespan(app: FastAPI):
         threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
     jobs.stop()
+    chat_agents.close()
     egress.uninstall()
 
 
@@ -707,7 +711,8 @@ def _save_upload(upload: UploadFile, workspace: str) -> tuple[str, str]:
     return name, path
 
 
-def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think=False) -> dict:
+def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think=False,
+            agent="") -> dict:
     if not prompt.strip() and not (file and file.filename):
         raise HTTPException(status_code=422, detail="Type a message or attach a file")
     username = request.state.user["username"]
@@ -732,6 +737,8 @@ def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx
         "allow_code": access["allow_code"],
         "think": bool(think),
     }
+    if agent:
+        params["agent"] = agent
     lane = "guest" if access["role"] == "guest" else "host"
     try:
         return jobs.submit(username, session_id, prompt or "Describe this file.", params, file_name, lane=lane)
@@ -760,10 +767,11 @@ def submit_job(
     num_ctx: int = Form(8192),
     system_prompt: str = Form(""),
     think: bool = Form(False),
+    agent: chat_agents.Choice = Form(""),
     file: Optional[UploadFile] = File(None),
 ):
     """Queue a request for the GPU and return immediately. Follow it with /jobs/{id}/events."""
-    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think)
+    job = _submit(request, prompt, session_id, model_id, temperature, num_ctx, system_prompt, file, think, agent)
     return _public_job(job)
 
 
