@@ -116,12 +116,15 @@ def run(line, registry, context: ToolContext, record: AgentRecord, prompt: str) 
 
 def _meant(prompt: str, apps: list[str]) -> list[str]:
     """The apps the user names, or the only one there is. No other app is opened or read, not even to make the plan."""
+    return named_apps(prompt, apps) or (apps if len(apps) == 1 else [])
+
+
+def named_apps(prompt: str, apps: list[str]) -> list[str]:
     def meant(word: str, part: str) -> bool:
         return word == part or len(part) > 3 and (part in word or word in part and len(word) * 2 > len(part))
 
     words = {word for word in re.findall(r"\w+", prompt.lower()) if len(word) > 3 or word in map(str.lower, apps)}
-    named = [app for app in apps if any(meant(word, part) for word in words for part in re.findall(r"\w+", app.lower()))]
-    return named or (apps if len(apps) == 1 else [])
+    return [app for app in apps if any(meant(word, part) for word in words for part in re.findall(r"\w+", app.lower()))]
 
 
 # How Windows names these keys. The model does not need to be asked, and it once took a wrong one for "2".

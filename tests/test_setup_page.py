@@ -54,7 +54,7 @@ def client(docker):
 
 
 ROUTES = [("GET", ""), ("POST", "/database/postgresql"), ("POST", "/database/sqlite"), ("DELETE", "/database/old-copy"),
-          ("POST", "/code"), ("POST", "/languages/python")]
+          ("POST", "/code"), ("POST", "/languages/python"), ("POST", "/voice")]
 
 
 @pytest.mark.parametrize("method, path", ROUTES)

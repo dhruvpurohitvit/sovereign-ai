@@ -20,7 +20,7 @@ export default function SetupPage() {
     load().catch((e) => setError(e.message));
   }, [load]);
 
-  const downloading = data?.code.languages.some((one) => one.downloading);
+  const downloading = data?.voice.downloading || data?.code.languages.some((one) => one.downloading);
   useEffect(() => {
     if (!downloading) return undefined;
     const timer = setInterval(() => load().catch(() => {}), 3000);
@@ -56,6 +56,7 @@ export default function SetupPage() {
       </div>
       {data && <Database data={data} run={run} busy={Boolean(busy)} />}
       {data && <Code data={data} run={run} busy={Boolean(busy)} />}
+      {data && <Voice voice={data.voice} run={run} busy={Boolean(busy)} />}
     </main>
   );
 }
@@ -150,6 +151,26 @@ function Database({ data, run, busy }) {
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+function Voice({ voice, run, busy }) {
+  function toggle() {
+    if (!voice.on && !voice.ready && !window.confirm(`Voice needs a speech program and a model, about ${size(voice.megabytes)} once. Download them?`)) return;
+    run("Saving…", () => send("/voice", { on: !voice.on }).then(() => ""));
+  }
+  const text = voice.downloading ? "Downloading…" : voice.on && voice.ready ? "Ready. Open the Workbench and press Voice in the message box." : "";
+  return (
+    <section className="hub-section">
+      <h2>Voice</h2>
+      <p className="muted">
+        Speak instead of typing, and hear the answer. Your voice is turned into text on this computer, by a program without any
+        network, and is not kept. A risky action in an app still needs your click.
+      </p>
+      <Switch on={voice.on} disabled={busy || voice.downloading || Boolean(voice.refusal)} label={voice.on ? "Voice is on" : "Voice is off"} onClick={toggle} />
+      <p className="muted" role="status">{voice.refusal || text}</p>
+      {voice.problem && <p className="notice error">{voice.problem}</p>}
     </section>
   );
 }

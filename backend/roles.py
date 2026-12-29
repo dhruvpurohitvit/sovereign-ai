@@ -24,6 +24,7 @@ _CHAT = {
 _MACHINE = {
     "models.load",  # models that are already on this computer
     "system.read",  # graphics card and network checks
+    "voice.use",  # speak instead of typing, where the owner has switched it on
     "web.use",  # propose and approve web searches, where that feature exists
 }
 _HOST = {

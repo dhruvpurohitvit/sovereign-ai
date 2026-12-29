@@ -10,6 +10,7 @@ import ChatSidebar from "./ChatSidebar";
 import Composer from "./Composer";
 import MessageList from "./MessageList";
 import { useJobFollow } from "./useJobFollow";
+import { useVoice } from "../voice/useVoice";
 
 const sessionKey = "sovereign-session";
 
@@ -41,6 +42,13 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     onError: setError,
   });
 
+  const voice = useVoice({
+    busy,
+    onError: setError,
+    // Once an app was read, its chat may not control apps any more. So each spoken order to an app gets a chat of its own.
+    onSaid: (text, app) => send(text, app || agent, Boolean(app)),
+  });
+
   function rememberSession(id) {
     setSessionId(id);
     localStorage.setItem(sessionKey, id);
@@ -59,6 +67,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
       adoptSession(result.session_id || job.session_id);
       setMessages((current) => [...current, answerFrom(result)]);
       setArtifacts(result.artifacts || []);
+      voice.read(result.final_output);
     } else if (job.status === "error") {
       setError(job.error || "The request failed.");
     }
@@ -107,19 +116,22 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     loadSession(id);
   }
 
-  async function sendMessage(event) {
+  function sendMessage(event) {
     event.preventDefault();
-    if ((!prompt.trim() && !file) || busy) return;
-    const userPrompt = prompt.trim();
+    send(prompt.trim(), agent);
+  }
+
+  async function send(userPrompt, tools, newChat = false) {
+    if ((!userPrompt && !file) || busy) return;
     setMessages((current) => [
-      ...current,
+      ...(newChat ? [] : current),
       { role: "user", content: userPrompt || "(sent a file)", attachment: file?.name },
     ]);
     setPrompt("");
     setError("");
     setBusy(true);
     try {
-      const job = await api.submitJob({ ...settings, prompt: userPrompt, sessionId, file, agent });
+      const job = await api.submitJob({ ...settings, prompt: userPrompt, sessionId: newChat ? "" : sessionId, file, agent: tools });
       refreshAccess?.();
       setFile(null);
       setAgent("");
@@ -172,6 +184,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
           canCancel={activeJob?.status === "queued" || !!activeJob?.agent}
           agent={agent}
           setAgent={setAgent}
+          voice={voice}
           onSend={sendMessage}
           onCancel={cancelJob}
         />

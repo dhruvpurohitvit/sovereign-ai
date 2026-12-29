@@ -49,6 +49,7 @@ EXCEPTIONS = {
     "sandbox.allow": "Python in the browser allowed again after a stop",
     "desktop.open": "App opened for desktop control",
     "docker.open": "Docker opened",
+    "speech.download": "Speech program and model downloaded",
     "docker.download": "Language box for Docker downloaded",
     "child.allow_again": "Emergency stop taken back",
 }
