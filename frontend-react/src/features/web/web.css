@@ -1,0 +1,16 @@
+.web-indicator { position: sticky; top: 0; z-index: 30; max-width: 1440px; margin: 10px auto 0; padding: 9px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--ink); background: var(--panel-light); border: 1px solid var(--orange); border-radius: 8px; }
+.web-indicator strong { color: var(--orange); }
+.web-indicator button { margin-left: auto; }
+.web-panel { font-size: 13px; padding-bottom: 12px; display: grid; gap: 8px; }
+.web-panel .notice { margin: 0; border: 1px solid var(--orange); }
+.web-panel select { width: auto; }
+.web-panel .search-line { margin: 0; }
+.web-results { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.web-results article { padding: 8px 0; }
+.web-results p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.web-dialog { width: min(560px, 92vw); color: var(--ink); background: var(--panel); border: 1px solid var(--orange); border-radius: 12px; padding: 24px; }
+.web-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.web-dialog p { margin: 12px 0; line-height: 1.5; }
+.web-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-light); font-size: 15px; }
+.web-panel button:focus-visible, .web-indicator button:focus-visible, .web-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.web-results h3 { text-transform: none; letter-spacing: 0; } /* a query is shown as it was sent */

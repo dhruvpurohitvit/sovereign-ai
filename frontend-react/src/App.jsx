@@ -6,10 +6,16 @@ import SignupPage from "./features/auth/SignupPage";
 import WelcomePage from "./features/auth/WelcomePage";
 import ChatView from "./features/chat/ChatView";
 import DevicesPage from "./features/devices/DevicesPage";
+import DataPage from "./features/privacy/DataPage";
 import ModelHub from "./features/models/ModelHub";
 import Projects from "./features/projects/Projects";
 import SettingsPage from "./features/settings/SettingsPage";
 import Status from "./features/status/Status";
+import WebIndicator from "./features/web/WebIndicator";
+import ProofPage from "./features/proof/ProofPage";
+import StopBar from "./features/tools/StopBar";
+import ToolsPage from "./features/tools/ToolsPage";
+import SetupPage from "./features/setup/SetupPage";
 
 const initialChatSettings = { modelId: "auto", temperature: 0, numCtx: 8192, systemPrompt: "" };
 
@@ -26,7 +32,7 @@ const navItemsFor = (role) => [
   ...(role === "owner" ? [["models", "Model hub"]] : []),
   ["projects", "Projects"],
   ["devices", "Phone & devices"],
-  ...(role === "owner" ? [["host", "Host"]] : []),
+  ...(role === "owner" ? [["setup", "Set-up"], ["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"], ["proof", "Proof"]] : []),
   ...(role === "guest" ? [] : [["status", "System status"]]),
   ["settings", "Settings"],
 ];
@@ -55,6 +61,7 @@ export default function App() {
 
   const leaveApp = useCallback((screen) => {
     forgetChatSession();
+    setAccess(null); // the next person must not see this one's menus
     setUser(null);
     setAuthScreen(screen);
   }, []);
@@ -69,6 +76,8 @@ export default function App() {
     const inviteCode = hashParams.get("join");
     if (inviteCode) {
       dropHash();
+      // The address is read once, when the page opens.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setJoinCode(inviteCode);
       setAuthScreen("join");
       setAuthLoading(false);
@@ -108,13 +117,16 @@ export default function App() {
         setAuthScreen("welcome");
       })
       .finally(() => setAuthLoading(false));
+    return undefined;
+  }, [enterApp]);
 
-    // If ANY protected endpoint returns 401 while the user is mid-session
-    // (genuine cookie expiry), send them to the login page, NOT the welcome page.
+  // If ANY protected endpoint returns 401 while the user is mid-session
+  // (genuine cookie expiry), send them to the login page, NOT the welcome page.
+  useEffect(() => {
     const handleExpired = () => leaveApp("login");
     window.addEventListener("sovereign-auth-expired", handleExpired);
     return () => window.removeEventListener("sovereign-auth-expired", handleExpired);
-  }, [enterApp, leaveApp]);
+  }, [leaveApp]);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -191,12 +203,13 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {role === "owner" && <StopBar />}
       <nav className="topbar">
         <div className="brand">
           <span className="brand-mark">S</span>
           <div>
             <strong>Sovereign AI</strong>
-            <small>Air-gapped workbench</small>
+            <small>Private workbench</small>
           </div>
         </div>
         <div className="nav-links">
@@ -211,12 +224,17 @@ export default function App() {
           <button onClick={logout}>Sign out</button>
         </div>
       </nav>
+      <WebIndicator />
 
       {page === "chat" && (
         <ChatView settings={settings} setSettings={setSettings} access={access} refreshAccess={refreshAccess} />
       )}
       {page === "models" && role !== "guest" && <ModelHub />}
       {page === "host" && role === "owner" && <HostPage />}
+      {page === "setup" && role === "owner" && <SetupPage />}
+      {page === "tools" && role === "owner" && <ToolsPage />}
+      {page === "data" && role === "owner" && <DataPage />}
+      {page === "proof" && role === "owner" && <ProofPage />}
       {page === "projects" && <Projects />}
       {page === "status" && role !== "guest" && <Status />}
       {page === "devices" && <DevicesPage />}

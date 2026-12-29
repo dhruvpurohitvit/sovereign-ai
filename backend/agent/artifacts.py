@@ -13,6 +13,7 @@ from backend.db import db
 from backend.model_config import model_for
 from backend.model_manager import model_manager
 from backend.tools.doc_generator import generate_csv, generate_powerpoint, generate_word_doc
+from backend.websearch.chat import has_web
 
 _KINDS = {  # kind: (extension, name shown to the user, JSON the model must return)
     "word": (".docx", "Word document", '{"title": "Document title", "content": "Detailed content"}'),
@@ -62,7 +63,8 @@ class Artifacts:
         return (name[:60] or "generated_artifact") + extension
 
     def should_generate_artifact(self, state: dict) -> str:
-        return "artifact" if self.detect_artifact_intent(state["prompt"]) else "normal"
+        wanted = self.detect_artifact_intent(state["prompt"])
+        return "artifact" if wanted and not has_web(state.get("session_id", "")) else "normal"
 
     def artifact_node(self, state: dict) -> dict:
         """Asks the model once, writes the file, registers it. Any failure reaches the caller unregistered."""

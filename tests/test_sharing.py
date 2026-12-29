@@ -5,7 +5,7 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, auth
+from backend import api, auth, store
 from backend.gpu_guard import GpuGuard
 from backend.jobs import JobQueue
 from backend.sharing import Sharing
@@ -263,10 +263,8 @@ def test_cooldown_between_jobs():
 
 
 def test_legacy_accounts_get_roles(tmp_path):
-    import sqlite3
-
     path = str(tmp_path / "legacy.db")
-    with sqlite3.connect(path) as connection:
+    with store.connect(path) as connection:
         connection.execute("CREATE TABLE users (username TEXT PRIMARY KEY, name TEXT, created_at TEXT)")
         connection.execute("INSERT INTO users VALUES ('first', 'F', '2026-01-01'), ('second', 'S', '2026-02-01')")
     sharing = Sharing(path)

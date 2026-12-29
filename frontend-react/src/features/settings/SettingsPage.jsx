@@ -3,6 +3,7 @@ import { api } from "../../api";
 import ErrorNotice from "../../components/ErrorNotice";
 import PasswordForm from "./PasswordForm";
 import PreferenceSections from "./PreferenceSections";
+import TableExamples from "./TableExamples";
 
 const applyTheme = (theme) => {
   document.documentElement.dataset.theme = theme;
@@ -17,7 +18,6 @@ const toPayload = (form) => ({
   default_num_ctx: Number(form.default_num_ctx),
   default_system_prompt: form.default_system_prompt,
   default_landing_page: form.default_landing_page,
-  session_retention_days: Number(form.session_retention_days),
 });
 
 export default function SettingsPage({ onSettingsSaved }) {
@@ -79,6 +79,7 @@ export default function SettingsPage({ onSettingsSaved }) {
         <PreferenceSections form={form} update={update} models={models} />
         <button className="primary" type="submit">Save settings</button>
       </form>
+      <TableExamples submitting={submitting} />
       <PasswordForm submitting={submitting} />
     </div>
   );

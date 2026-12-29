@@ -180,6 +180,9 @@ def test_strip_thinking(agent, text, expected):
     ("set a password document policy", "word"),
     ("create a wordpress site", "word"),
     ("why does my csv parser fail?", "csv"),
+    ("Write Python that reads sales.csv and prints the total", ""), ("total of sales.csv with pandas?", ""),
+    ("implement a CSV reader", ""), ("a powerpoint about pandas", "powerpoint"),
+    ("a csv of python versions", "csv"),
     ("summarise notes.docx", "word"),
 ])
 def test_artifact_intent_and_its_route(agent, prompt, expected):
