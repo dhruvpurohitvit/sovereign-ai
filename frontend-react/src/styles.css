@@ -173,4 +173,10 @@ footer { max-width: 1440px; margin: 18px auto 0; color: #60786b; font-size: 11px
 .author-text pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .tool-review { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; justify-items: start; }
 .tool-review code { display: block; }
-.nav-links { min-width: 0; overflow-x: auto; } /* one more item must not push "Sign out" off the screen */
+/* The owner's menu is long: below this width it gets a row of its own. */
+.nav-links button { white-space: nowrap; }
+@media (max-width: 1440px) {
+  .topbar { height: auto; padding: 15px 0; flex-wrap: wrap; gap: 14px; }
+  .brand { flex: 1; }
+  .nav-links { order: 3; flex: 1 0 100%; min-width: 0; overflow-x: auto; }
+}
