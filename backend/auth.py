@@ -1,9 +1,7 @@
 import hashlib
 import os
 import secrets
-import shutil
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import threading
 import time
@@ -80,11 +78,6 @@ def authenticate(username: str, password: str):
         "name": stored_user.get("name") or username,
         "email": stored_user.get("email") or "",
     }
-    retention_days = (db.get_user(username) or {}).get("session_retention_days") or 30
-    expired_sessions = db.cleanup_expired_sessions(username, retention_days)
-    workspace_root = Path(__file__).resolve().parent.parent / "workspace"
-    for session_id in expired_sessions:
-        shutil.rmtree(workspace_root / f"session_{session_id}", ignore_errors=True)
     return user
 
 
@@ -157,7 +150,6 @@ def user_settings(username: str):
         "default_num_ctx": user.get("default_num_ctx") or 8192,
         "default_system_prompt": user.get("default_system_prompt") or "",
         "default_landing_page": user.get("default_landing_page") or "chat",
-        "session_retention_days": user.get("session_retention_days") or 30,
     }
 
 

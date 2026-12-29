@@ -7,16 +7,21 @@ computer, several agents at once on one shared model, Python without Docker, and
 |---|---|---|
 | 0 | Plan, threat model, evaluation sets, baselines | Done |
 | 0.5 | Close the firewall bypasses found in Phase 0 | **Ready for review** |
-| 1 | Clean-room refactor, same behaviour | Not started |
-| 2 | Models chosen by measuring the hardware | Not started |
-| 3 | Lightweight concurrent agents | Not started |
-| 4 | Sandboxed Python without Docker | Not started |
-| 5 | Optional web search | Not started |
-| 6 | Local coding agent | Not started |
-| 7 | Voice and desktop | Not started |
-| 8 | Organisation readiness | Not started |
+| 0.6 | Cut Ollama off from the internet on Windows | **Ready for review** |
+| 1 | Clean-room refactor, same behaviour | **Ready for review** |
+| 2 | Models chosen by measuring the hardware | Code ready for review. Speeds of the presets not measured yet |
+| 3 | Lightweight concurrent agents | Built, and an option in the chat ("Use tools"). The runs with 1 to 20 agents and the comparison with llama.cpp are not done |
+| 4 | Sandboxed Python without Docker | Built and attacked in a real browser. Ready for review when CI is green |
+| 5 | Optional web search | Built, off until a provider and a confinement are chosen. No real search was made |
+| 6 | Local coding agent | Our side is built and tested with a stand-in agent. OpenCode does not fit the rules as it is: [CODING_AGENT.md](CODING_AGENT.md). No packet capture |
+| 7 | Voice and desktop | Tools page, MCP servers, emergency stop, and desktop control on Windows: one switch, allowed apps only, asks before risky or all actions, and a separate Chrome with an empty profile. **No voice** |
+| 8 | Organisation readiness | Audit log, roles, retention, encrypted backup and the Privacy Proof page are built. The offline bundle was tried with stand-in packages only |
+| 9 | Basic and Full set-up: Docker and PostgreSQL by button | Built: the Set-up page moves the data to PostgreSQL and back, opens Docker and downloads only the chosen languages. Opening a closed Docker was tested only with a stand-in: [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
 
-One branch and one pull request per phase. Work stops after each phase for review.
+"Built" means that the code and its tests exist. The acceptance criteria below decide when a phase is done. Phases 4 to 8 come
+together on the branch `integration`. The documents for readers start at [README.md](README.md).
+
+One branch and one pull request per phase. [HANDOFF.md](HANDOFF.md) says where the work stands.
 
 ## Rules for every phase
 
@@ -87,6 +92,24 @@ p95 7.3 s, tool calls 30 of 30. One pass is less certain than the baseline's thr
 than before (1.04 s). Docker Desktop was closing during this run, and one pass cannot settle the cause. The 6 blocked attempts in that file were Python running
 `cmd /c ver` to read the Windows version, which no longer happens.
 
+### After Phase 0.6
+
+One pass of each set on the isolated Ollama, 29 December 2026: search scores identical, expected facts 80%, unanswerable
+refused 10 of 10, faithfulness 86.5%, first token p50 0.72 s and p95 0.82 s, total p50 2.2 s and p95 7.1 s, tool calls
+30 of 30. The slower p95 after Phase 0.5 did not come back.
+
+### Document text moved out of the system message
+
+One pass each on 29 December 2026 with `qwen3:8b`, before and after: expected facts 85% and 87.5% (34 and 35 of 40), unanswerable
+refused 10 of 10 both times, faithfulness 94.6% and 97.2%. One pass cannot show an improvement, only that nothing got clearly worse.
+
+### Remembered table questions
+
+A person can approve the SQL under a table answer; the Data agent then gets the closest approved questions as examples.
+Measured on 29 December 2026 with `qwen3:8b` through the whole app, one pass each: 3 of 7 right without examples and 6 of 7 with
+them, on the questions the wording was chosen with; 6 of 7 and 7 of 7 on seven new ones. No example was applied where it did not
+belong. The case it still gets wrong: "active customers in Pune", where the column holds the value `A`.
+
 ## Phases and acceptance criteria
 
 ### Phase 0.5: firewall fixes
@@ -97,6 +120,12 @@ than before (1.04 s). Docker Desktop was closing during this run, and one pass c
 - Added during the work: uvloop on Linux is refused, unapproved child processes do not start, and no connection to the Model
   hub is kept after its window closes.
 - **Not covered:** compiled libraries and approved programs (Docker, Ollama). They need decision 3 below.
+
+### Phase 0.6: isolate Ollama on Windows
+- Sovereign's Ollama is a private copy with one block rule per program, approved by the administrator once.
+- It does not start when a rule is missing or narrowed, Windows Firewall is off, or a test connection gets out (tested).
+- Chat and Model hub downloads work, and the user's own Ollama is unchanged.
+- **Not covered:** name lookups, Linux and macOS, Docker.
 
 ### Phase 1: clean-room refactor
 - `backend/agent/` has `state`, `intent`, `artifacts`, `generation`, `execution`, `persistence` and `graph` modules, and
@@ -139,6 +168,8 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 - Absent in Confidential. In Personal: off by default, switches itself off, and shows a visible indicator.
 - No query leaves without the user seeing its exact text. The broker refuses private addresses, also after a redirect.
 - Write, execute and desktop tools are refused while web text is in context (tested).
+- **Off until two decisions are made:** the search provider, and how the operating system confines the process that fetches
+  pages (threat 3 in [THREAT_MODEL.md](THREAT_MODEL.md)). The settings are described in `backend/websearch/settings.py`.
 
 ### Phase 6: coding agent
 - `sovereign code <folder>` reviews read-only by default. Each write and each command needs approval, on its own branch.
@@ -146,6 +177,15 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 
 ### Phase 7: voice and desktop
 - Speech works offline on the CPU. Only allowed apps and chosen folders or windows can be reached. The emergency stop works during any action.
+
+- Desktop control in everyday apps, 29 December 2026, `qwen3:8b`, one pass each, after fixes made on these same apps: Calculator (sums,
+  square root), Notepad (type, read) and Spotify (search, play the song asked for, pause) worked. Spotify requests took 2 to 8 s
+  with the app open and the model loaded. A sum's result is checked against the window, because the model once invented one.
+- The separate Chrome, same day and model, one pass each: open a site, search and read an answer, open the first result and press a named link
+  all worked, in 5 to 10 s. The first result can be an advertisement.
+- Desktop control, first version, 29 December 2026: 8 of 8 tasks right with `qwen3:8b` on a small test program (one pass, simple windows). An agent
+  that chose its own next step failed the same two-step tasks, so the steps are now made from the user's words first. Not measured
+  with large everyday apps. There is no screenshot, so an app that does not name its controls cannot be used. Links are pressed only in the separate Chrome.
 
 ### Phase 8: organisation readiness
 - Changing or removing any past audit entry is detected. Backup and restore are tested. The offline bundle installs with no network.
@@ -157,11 +197,13 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 |---|---|---|---|
 | 1 | Firewall bypasses | Fix now as Phase 0.5, or wait for a later phase | Decided: fixed in Phase 0.5 |
 | 2 | Older folder `C:\AI\sovereign-ai` with 7 commits that were never pushed, plus uncommitted changes | Bring all of it, choose parts, or leave it | **Choose parts.** Bring the sandbox-timeout fix, document and memory work. Leave the web search out: it sends queries to Tavily or Brave from the server process, which breaks the Phase 5 rules |
-| 3 | Isolating child processes on Windows | Windows Firewall rule per program (administrator approval once), AppContainer, or WSL/Docker | **Firewall rule per program**, on a private copy of each executable, checked by a probe before every start. On Linux, a network namespace |
+| 3 | Isolating child processes on Windows (decided: done for Ollama in Phase 0.6) | Windows Firewall rule per program (administrator approval once), AppContainer, or WSL/Docker | **Firewall rule per program**, on a private copy of each executable, checked by a probe before every start. On Linux, a network namespace |
 | 4 | Private network access | Allow all of it (today), or only this computer plus addresses the administrator lists | **Only listed addresses**, in both profiles |
 | 5 | Files that match the first version | Rewrite only `agent.py`, or also the sandbox, database, search and document modules | **Also those four**, as each phase reaches them, instead of one huge Phase 1 |
 | 6 | Project licence | None today, so nobody else may legally reuse the code. Teammates wrote part of it | **Decide after the rewrite**, with your teammates' written agreement if any of their code remains |
-| 7 | Model licences | `qwen2.5:3b` and `qwen2.5-coder:3b` carry the Qwen Research licence. The `qwen2.5vl:3b` fallback in the small tier must be checked too | **Use only Apache or MIT models as defaults** |
+| 7 | Model licences | `qwen2.5:3b` and `qwen2.5-coder:3b` (suggestions in the Model hub) and `qwen2.5vl:3b` (small tier fallback) carry the Qwen Research licence. Ollama labels the last one Apache, its publisher does not | **Use only Apache or MIT models as defaults** |
+| 8 | Questions to a database in plain words, as Vanna AI does | Install Vanna, use its community copy, or extend our own "Tables" agent | **Extend our own.** Vanna was archived on 29 March 2026 and has a critical flaw on record that lets a prompt run code (CVE-2024-5826). Our agent already turns questions into read-only SQL. What Vanna adds is a memory of approved example questions and column descriptions, which can be added to it |
+| 9 | SQLite or PostgreSQL for the app's own data | Stay, switch, or support both | Decided by the owner on 29 December 2026: **both.** SQLite stays the default, PostgreSQL is an option since Phase 9 |
 
 ## Risks already visible
 

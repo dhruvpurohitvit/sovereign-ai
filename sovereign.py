@@ -19,6 +19,10 @@ Other commands:
     python sovereign.py stop              stop it
     python sovereign.py setup             install or update only, do not start
     python sovereign.py autostart on|off  start with the computer (no window)
+    python sovereign.py docker [python javascript java c]   download the closed boxes in which Docker runs code
+    python sovereign.py full              Docker and PostgreSQL: the boxes, and all data moved to PostgreSQL
+    python sovereign.py basic             all data back into one SQLite file
+    python sovereign.py code <folder> --agent <program>   a coding agent that asks before every change
 
 Options: --skip-models  --no-window  --port 8000  --internet / --no-internet
 
@@ -45,6 +49,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from backend import ollama_guard  # standard library only: this runs before the packages are installed
+
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / ".sovereign"
 LOGS = ROOT / "logs"
@@ -59,13 +65,16 @@ TOKEN_FILE = STATE / "control-token"
 WEB = ROOT / "frontend-react"
 EMBEDDING_DIR = ROOT / "models" / "all-MiniLM-L6-v2"
 APP_NAME = "Sovereign AI"
-OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_URL = ollama_guard.URL
 
 
 # --------------------------------------------------------------------- output
 
 def say(message: str = "") -> None:
-    print(message, flush=True)
+    try:
+        print(message, flush=True)
+    except UnicodeEncodeError:  # output sent to a file or pipe on Windows may not know signs such as a tick
+        print(message.encode("ascii", "replace").decode(), flush=True)
 
 
 def step(number: int, title: str) -> None:
@@ -362,49 +371,20 @@ OLLAMA_SPEED_ENV = {
 
 def ollama_env() -> dict:
     env = dict(OLLAMA_SPEED_ENV, OLLAMA_HOST="127.0.0.1:11434")  # this computer only
-    env.update(os.environ)  # anything the user set on purpose wins
+    env.update(ollama_guard.environment() if ollama_guard.ACTIVE else os.environ)  # the user's own choices win
     return env
 
 
-def save_ollama_settings_windows() -> bool:
-    """
-    On Windows the Ollama app starts its own server at sign-in, so settings must
-    live in the user's environment. Returns True when something changed.
-    """
-    if not IS_WIN:
-        return False
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            def current(name):
-                try:
-                    return str(winreg.QueryValueEx(key, name)[0])
-                except OSError:
-                    return None
-            missing = {k: v for k, v in OLLAMA_SPEED_ENV.items() if current(k) is None}
-    except OSError:
-        return False
-    for name, value in missing.items():
-        quiet(["setx", name, value])
-    return bool(missing)
-
-
-def restart_ollama(ollama: str) -> bool:
-    if IS_WIN:
-        quiet(["taskkill", "/IM", "ollama app.exe", "/F"])
-        quiet(["taskkill", "/IM", "ollama.exe", "/F"])
-    else:
-        quiet(["pkill", "-f", "ollama serve"])
-    for _ in range(10):
-        if not ollama_running():
-            break
-        time.sleep(0.5)
-    return start_ollama(ollama)
-
-
 def start_ollama(ollama: str) -> bool:
-    if ollama_running():
+    if ollama_guard.ACTIVE:  # Windows: our own copy, and only while the firewall really blocks it
+        ollama_guard.refresh(ollama)
+        problem = ollama_guard.problem()
+        if problem:
+            raise RuntimeError(f"Ollama was not started, because it is not cut off from the internet: {problem}.")
+        if ollama_guard.running():
+            return True
+        ollama = str(ollama_guard.PROGRAM)
+    elif ollama_running():
         return True
     LOGS.mkdir(exist_ok=True)
     log = open(LOGS / "ollama.log", "ab")
@@ -416,6 +396,16 @@ def start_ollama(ollama: str) -> bool:
     return False
 
 
+def isolate_ollama(ollama: str) -> None:
+    ollama_guard.refresh(ollama)
+    if not ollama_guard.unblocked_programs():
+        return
+    say("  Sovereign runs its own copy of Ollama, and Windows Firewall keeps that copy offline.")
+    say("  Windows will ask for administrator approval once. The Ollama you use elsewhere does not change.")
+    if ask_yes("Add the firewall rules now?", True):
+        ollama_guard.ask_administrator()
+
+
 def ensure_ollama() -> str:
     step(4, "Ollama (runs the AI models on your GPU)")
     ollama = find_ollama()
@@ -425,14 +415,31 @@ def ensure_ollama() -> str:
         ollama = find_ollama()
         if not ollama:
             fail("Install Ollama from https://ollama.com/download, then start Sovereign again.")
-    changed = save_ollama_settings_windows()
-    if changed and ollama_running():
-        say("  Applying speed settings (flash attention, compact memory, one model at a time)...")
-        restart_ollama(ollama)
-    if not start_ollama(ollama):
-        fail("Ollama is installed but did not start. Open the Ollama app once, then try again.")
-    say("  ✓ running")
+    try:
+        if ollama_guard.ACTIVE:
+            isolate_ollama(ollama)
+        if not start_ollama(ollama):
+            fail(f"Ollama is installed but did not start. See {LOGS / 'ollama.log'}")
+    except (RuntimeError, OSError) as error:
+        fail(f"{error}\n    Run this again to add the firewall rules:  python sovereign.py setup")
+    say("  ✓ running" + (", cut off from the internet by Windows Firewall" if ollama_guard.ACTIVE else ""))
     return ollama
+
+
+UNVERIFIED = 86  # pulled, but its files are damaged or could not be checked
+
+
+def pull_model(ollama: str, tag: str) -> int:
+    from backend import setup_models
+
+    if not ollama_guard.ACTIVE:
+        code = run([ollama, "pull", tag])
+    else:
+        try:
+            code = ollama_guard.pull(ollama, tag, timeout=6 * 3600).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return 1
+    return code if code != 0 or setup_models.verify(tag) else UNVERIFIED
 
 
 def installed_models() -> set[str]:
@@ -455,14 +462,17 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
     def full(tag: str) -> str:
         return tag if ":" in tag else f"{tag}:latest"
 
-    have = installed_models()
+    have = installed_models() - model_config.unverified_models()
     missing = [role for role in model_config.ROLES
                if not any(full(tag) in have for tag in model_config.candidates_for(role))]
     if missing and not skip:
-        if ask or "download_models" not in config:
-            say("  Recommended for this computer: "
-                + ", ".join(dict.fromkeys(model_config.candidates_for(role)[0] for role in missing)))
+        wanted = list(dict.fromkeys(model_config.candidates_for(role)[0] for role in missing))
+        # A yes counts for the models that were named then, not for others that a later version recommends.
+        if ask or "download_models" not in config or (config["download_models"] and config.get("agreed") != wanted):
+            say("  Recommended for this computer: " + ", ".join(wanted))
             config["download_models"] = ask_yes("Download them now (several GB)? You can also pick your own later.", True)
+            if config["download_models"]:
+                config["agreed"] = wanted
         skip = not config["download_models"]
     chosen: dict[str, str] = {}
     for role in model_config.ROLES:
@@ -470,6 +480,8 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
         ready = next((tag for tag in options if full(tag) in have), None)
         if ready:
             chosen[role] = ready
+            if ready != options[0]:
+                say(f"  {options[0]} is recommended for this computer; you have {ready}. Get it in the Model hub.")
             continue
         if skip:
             continue
@@ -478,10 +490,13 @@ def ensure_models(ollama: str, skip: bool, config: dict, ask: bool = False) -> N
                 chosen[role] = tag
                 break
             say(f"  Downloading {tag} (several GB, once)...")
-            if run([ollama, "pull", tag]) == 0:
+            code = pull_model(ollama, tag)
+            if code == 0:
                 chosen[role] = tag
                 have.add(full(tag))
                 break
+            if code == UNVERIFIED:  # another download would not help
+                fail(f"{tag} was downloaded but not accepted; the reason is above. Then run this again.")
             say(f"  ! {tag} is not available here; trying the next option.")
         else:
             fail(f"Downloading the {role} model failed. Check your internet connection and run this again.")
@@ -696,8 +711,14 @@ def supervise(port: int) -> None:
         env.update(SOVEREIGN_PUBLIC_URL=config["public_url"], AUTH_COOKIE_SECURE="true")
 
     ollama = find_ollama()
+    if ollama_guard.ACTIVE and ollama_guard.is_this_computer(env.get("OLLAMA_HOST")):
+        env["OLLAMA_HOST"] = ollama_guard.URL  # never an Ollama that can reach the internet
     if ollama:
-        start_ollama(ollama)
+        try:
+            start_ollama(ollama)
+        except (RuntimeError, OSError) as error:  # the app still opens; answers fail until this is fixed
+            with open(LOGS / "ollama.log", "a", encoding="utf-8") as log:
+                log.write(f"{error} Fix it with: python sovereign.py setup\n")
 
     stopping = threading.Event()
     state = {"server": None, "status": {}}
@@ -1029,17 +1050,42 @@ def setup(args, config: dict) -> None:
     save_config(config)
 
 
+def get_docker_images(languages: list[str]) -> None:
+    """All languages, or the named ones. Each image is named by its digest, so nobody can swap it."""
+    docker = shutil.which("docker")
+    if not docker:
+        fail("Docker is not installed. Get Docker Desktop from docker.com, start it once and run this again.\n"
+             "    Without it, Python still runs with the button \"Run in the browser\".")
+    result = quiet([docker, "info"], timeout=30)
+    if result is None or result.returncode:
+        fail("Docker is installed but not running. Start Docker Desktop and run this again.")
+    from backend.code_runner import LANGUAGES, _reference
+    unknown = [name for name in languages if name not in LANGUAGES]
+    if unknown:
+        fail(f"Unknown language {unknown[0]}. Choose from: {' '.join(LANGUAGES)}")
+    say("Downloading what is missing. Docker shows the sizes.")
+    for language in languages or LANGUAGES:
+        tag = LANGUAGES[language][1]
+        if run([docker, "pull", _reference(language)]):
+            fail(f"Docker could not download {tag}. What is above says why. Run this again to continue.")
+    say("  ✓ Docker is ready. Sovereign uses it from now on, without a restart.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Install, start and control Sovereign AI")
     parser.add_argument("command", nargs="?", default="start",
-                        choices=["start", "setup", "run", "open", "stop", "status", "autostart"])
-    parser.add_argument("value", nargs="?", help="on/off for autostart")
+                        choices=["start", "setup", "run", "open", "stop", "status", "autostart", "code", "docker",
+                                 "full", "basic"])
+    parser.add_argument("value", nargs="?", help="on/off for autostart, the folder for code, a language for docker")
+    parser.add_argument("more", nargs="*", help="more languages for docker")
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--skip-models", action="store_true", help="do not download models now")
     parser.add_argument("--no-window", action="store_true", help="do not open the app window")
     parser.add_argument("--internet", dest="internet", action="store_true", default=None,
                         help="let friends on other networks connect (Tailscale Funnel)")
     parser.add_argument("--no-internet", dest="internet", action="store_false")
+    parser.add_argument("--agent", nargs=argparse.REMAINDER,
+                        help="for code, and last: a program that speaks the Agent Client Protocol, and its arguments")
     args = parser.parse_args()
 
     config = load_config()
@@ -1066,6 +1112,21 @@ def main() -> None:
     if args.command == "autostart":
         set_autostart(args.value != "off")
         return say(f"Start with the computer: {'on' if autostart_enabled() else 'off'}")
+    if args.command == "code":
+        try:
+            from backend import coder
+        except ImportError as error:
+            fail(f"Sovereign is not set up yet ({error}). Run:  python sovereign.py setup")
+        sys.exit(coder.main(args.value, args.agent))
+    if args.command == "docker":
+        return get_docker_images([args.value, *args.more] if args.value else [])
+    if args.command in ("full", "basic"):
+        if health(port):
+            fail("Sovereign is running. Use the switches on its Set-up page, or stop it first:  python sovereign.py stop")
+        if args.command == "full":
+            get_docker_images([args.value, *args.more] if args.value else [])
+        sys.exit(subprocess.run([str(VENV_PY), "-m", "backend.move", "postgresql" if args.command == "full" else "sqlite"],
+                                cwd=ROOT).returncode)
     if args.command == "run":
         return supervise(port)
     if args.command == "open":  # the desktop icon: start quietly if needed, then open
