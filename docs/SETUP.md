@@ -93,6 +93,7 @@ All settings are listed in the [README](../README.md#configuration).
 | "This program is not isolated", or the model does not start | The firewall rule is missing or Windows Firewall is off | Run `python sovereign.py setup` and approve the question |
 | The phone cannot open the page | Other Wi-Fi, or Python not allowed in private networks | Same Wi-Fi, then allow it in Windows Firewall |
 | "Docker is not available" | Docker is closed or missing | **Set-up**: press **Open Docker now**, or switch Docker off and use the browser |
+| "password authentication failed" for PostgreSQL | Another password was chosen at its installation | Windows: `python scripts/reset_postgres_password.py` sets a new one |
 | "PostgreSQL does not answer" | It is stopped, or uses another port | Start the PostgreSQL service in Windows, or open **Another port** in the form |
 | Sovereign stops at the start and names PostgreSQL | It was chosen, and does not answer | Start PostgreSQL, then Sovereign. Your chats are there, not in the old file |
 | Tools page says an app cannot be allowed | It is on the "never" list | Intended, see [SECURITY.md](SECURITY.md#control-of-apps) |
