@@ -7,6 +7,7 @@ const agents = [
   ["Data", "Use tools: tables (CSV)"],
   ["Code", "Use tools: run Python"],
   ["Connected", "Use tools: connected tools"],
+  ["Desktop", "Use tools: apps on the host's computer"],
 ];
 
 export default function ToolsPicker({ value, onChange }) {

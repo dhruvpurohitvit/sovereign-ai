@@ -76,6 +76,7 @@ Pillow
 # ==========================================================
 
 pystray
+comtypes; sys_platform == "win32"  # MIT. Reads and operates the windows of allowed apps (backend/desktop_windows.py)
 
 # ==========================================================
 # TESTING / GPU DETECTION

@@ -15,7 +15,7 @@ from backend.db import db
 
 ROLE = "web"
 MAX_CONTEXT = 6_000  # characters of web text given to the model, newest first
-NOTE = ("This chat contains text from the web, so Sovereign does not run code or create files in it. "
+NOTE = ("This chat contains text from the web or another program, so Sovereign does not run code or create files in it. "
         "Start a new chat for that.")
 
 

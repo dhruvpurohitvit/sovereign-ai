@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
+import DesktopApps from "./DesktopApps";
 import ServerCard from "./ServerCard";
 import ServerForm from "./ServerForm";
 import ToolCard from "./ToolCard";
@@ -50,6 +51,7 @@ export default function ToolsPage() {
                 capabilities={data.capabilities} run={run} busy={busy} />
             ))}
           </section>
+          <DesktopApps />
           <section className="hub-section">
             <h2>Tool servers from other people (MCP)</h2>
             {!data.third_party.allowed && <p className="notice error">{data.third_party.reason}</p>}

@@ -20,7 +20,7 @@ are a first look, not a measurement.
 - GPU runs with 1 to 20 agents, preset speeds, and the answer evaluation after Phase 3.
 - Independent review of the coding agent, "Use tools", the proof page and the offline bundle.
 - A restore through the running app, a real web search, a real coding agent, a real offline install.
-- Voice, desktop control, encryption of the data on the disk.
+- Voice, encryption of the data on the disk.
 
 ## The owner decides
 
