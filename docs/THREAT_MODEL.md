@@ -183,8 +183,7 @@ of the files of its own chat, never of another chat or user (tested). It has no 
 Retrieval filters by owner and returns nothing when the owner is missing. The baseline tests this directly.
 Gaps:
 
-- The owner's retention page also removes indexed text and job records (tested). The older clean-up at sign-in, which deletes chats
-  that were started more than 30 days ago, **does not** (read).
+- The owner's retention page also removes indexed text and job records (tested). Nothing else deletes chats by age.
 - Behind Tailscale Funnel every visitor appears as 127.0.0.1, so the limit on wrong invite and pairing codes is
   shared: one visitor's mistakes can lock out everyone (read).
 

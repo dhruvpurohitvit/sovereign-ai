@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import api, audit, auth, backup, desktop, desktop_agent, desktop_windows, egress, isolation, proof, retention
+from backend import api, audit, auth, backup, desktop, desktop_agent, desktop_windows, egress, isolation, proof
 from backend.contracts import PolicyDenied
 from backend.db import db
 from backend.jobs import JobCancelled, JobQueue
@@ -101,16 +101,11 @@ def test_projects_do_not_pass_to_the_next_holder_of_a_name(world):  # noqa: F811
     assert db.get_projects("leaving") == []
 
 
-def test_an_expired_chat_leaves_the_search_too(world, monkeypatch):  # noqa: F811
-    session_id, forgotten = new_chat(world, OWNER), []
-    folder = auth.session_folder(session_id)
-    auth.os.makedirs(folder, exist_ok=True)
-    open(auth.os.path.join(folder, "note.txt"), "w").close()
-    monkeypatch.setattr(retention, "_forget_document", lambda path, owner: forgotten.append((path, owner)))
+def test_signing_in_deletes_no_chat_however_old(world):  # noqa: F811
+    session_id = new_chat(world, OWNER)
     with db.get_connection() as connection:
         connection.execute("UPDATE sessions SET created_at = '2020-01-01' WHERE session_id = ?", (session_id,))
-    assert auth.authenticate(OWNER, PASSWORD)
-    assert (auth.os.path.join(folder, "note.txt"), OWNER) in forgotten
+    assert auth.authenticate(OWNER, PASSWORD) and db.session_exists(session_id)
 
 
 @pytest.mark.parametrize(("host", "local"), [

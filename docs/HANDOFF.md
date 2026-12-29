@@ -24,7 +24,6 @@ are a first look, not a measurement.
 
 ## The owner decides
 
-1. Whether chats older than 30 days are still deleted at sign-in (`backend/auth.py`), although the page says "for ever".
-2. The search provider, and how its helper program is confined.
-3. OpenCode, another agent, or our own loop.
-4. The project licence.
+1. The search provider, and how its helper program is confined.
+2. OpenCode, another agent, or our own loop.
+3. The project licence.

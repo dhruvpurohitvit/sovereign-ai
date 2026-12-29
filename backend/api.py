@@ -321,7 +321,6 @@ class SettingsUpdate(BaseModel):
     default_num_ctx: Optional[int] = None
     default_system_prompt: Optional[str] = None
     default_landing_page: Optional[str] = None
-    session_retention_days: Optional[int] = None
 
 
 class PasswordChange(BaseModel):
@@ -663,8 +662,6 @@ def update_user_settings(request: Request, changes: SettingsUpdate):
         raise HTTPException(status_code=422, detail="Temperature must be between 0 and 2")
     if "default_num_ctx" in values and not 2048 <= values["default_num_ctx"] <= 32768:
         raise HTTPException(status_code=422, detail="Context window is out of range")
-    if "session_retention_days" in values and not 1 <= values["session_retention_days"] <= 3650:
-        raise HTTPException(status_code=422, detail="Session retention must be between 1 and 3650 days")
     db.update_user_settings(request.state.user["username"], values)
     return user_settings(request.state.user["username"])
 

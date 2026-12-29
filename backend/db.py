@@ -19,7 +19,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Iterator
 
 from backend import store
@@ -28,7 +28,7 @@ from backend.store import DEFAULT_DB_PATH, PROJECT_ROOT  # noqa: F401  (others t
 LOCK_SECONDS = 30  # how long to wait for another writer
 USER_SETTINGS = frozenset({
     "name", "theme", "default_model", "default_temperature", "default_num_ctx", "default_system_prompt",
-    "default_landing_page", "session_retention_days",
+    "default_landing_page",
 })
 
 
@@ -231,15 +231,6 @@ class DatabaseManager:
             user_id, user_id, limit,
         )
 
-    def cleanup_expired_sessions(self, username: str, retention_days: int) -> list[str]:
-        """Delete this user's chats that were started longer ago. Returns their ids, so the caller can remove files."""
-        cutoff = (datetime.now() - timedelta(days=int(retention_days))).isoformat()
-        with self._writing() as connection:
-            expired = [row["session_id"] for row in connection.execute(
-                "SELECT session_id FROM sessions WHERE user_id = ? AND created_at < ?", (username, cutoff))]
-            for session_id in expired:
-                delete_session_rows(connection, session_id)
-        return expired
 
     # ------------------------------------------------------------ messages
 

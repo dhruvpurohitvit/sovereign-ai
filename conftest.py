@@ -13,6 +13,7 @@ if "SOVEREIGN_DATABASE_URL" in os.environ:  # the same tests on PostgreSQL, one 
 import pytest  # noqa: E402
 
 
+from backend import store  # noqa: E402
 from backend.auth import hash_password  # noqa: E402
 from backend.db import DEFAULT_DB_PATH, db  # noqa: E402
 from backend.sharing import Sharing  # noqa: E402
@@ -57,6 +58,13 @@ def close_document_indexes():
     for name in set(systems()) - before:
         if engine is None or engine.client._identifier != name:
             systems().pop(name).stop()
+
+
+@pytest.fixture(autouse=True)
+def close_waiting_connections():
+    """Every database file of a test has its own waiting connections to PostgreSQL, which allows 100 in all."""
+    yield
+    store.use(store.postgres)
 
 
 @pytest.fixture

@@ -202,7 +202,8 @@ def test_an_unreadable_or_missing_date_keeps_the_item(world):
 
 def test_jobs_whose_chat_is_gone_still_expire(world):
     world.chat("gone", 40)
-    world.db.cleanup_expired_sessions("anna", 1)
+    with world.db._writing() as connection:
+        retention.delete_session_rows(connection, "gone")
     assert purge_after(jobs=30) == NOTHING | {"jobs": 1}
 
 

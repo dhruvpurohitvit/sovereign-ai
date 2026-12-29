@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from backend import store as database
-from backend.db import DEFAULT_DB_PATH, MIGRATIONS, PROJECT_ROOT, DatabaseManager, db
+from backend.db import DEFAULT_DB_PATH, MIGRATIONS, PROJECT_ROOT, DatabaseManager, db, delete_session_rows
 from backend.jobs import JobQueue
 from backend.sharing import Sharing
 from backend.tools.registry import Registry
@@ -135,6 +135,7 @@ def test_sessions(store):
 def test_all_sessions_are_listed_by_their_last_activity(store):
     for name, owner in (("a", "anna"), ("b", "ben"), ("c", "anna")):
         store.create_session_with_id(name, owner)
+    sql(store, "UPDATE sessions SET created_at = ? WHERE session_id = 'b'", OLD_TIME)  # not in the same clock tick as c
     store.save_message("a", "assistant", "Welcome")
     store.save_message("a", "user", "First question")
     store.save_message("a", "user", "Second question")
@@ -181,19 +182,6 @@ def test_artifacts(store):
     assert store.get_artifact_by_id(second) == rows[1]
     assert (rows[1]["file_name"], rows[1]["file_path"], rows[1]["file_type"]) == ("b.csv", "/w/b.csv", "csv")
     assert store.get_artifact_by_id(999) is None and store.get_session_artifacts("missing") == []
-
-
-def test_cleanup_removes_only_this_users_old_chats(store):
-    for name, owner in (("old", "anna"), ("fresh", "anna"), ("bens", "ben")):
-        store.create_session_with_id(name, owner)
-        store.save_message(name, "user", "text")
-        store.register_artifact(name, "f", "/f", "csv")
-    sql(store, "UPDATE sessions SET created_at = ? WHERE session_id != 'fresh'", OLD_TIME)
-
-    assert store.cleanup_expired_sessions("anna", "30") == ["old"]
-    assert not store.session_exists("old") and store.session_exists("fresh") and store.session_exists("bens")
-    assert count(store, "messages") == count(store, "artifacts") == 2
-    assert store.cleanup_expired_sessions("anna", 30) == []
 
 
 # ----------------------------------------------------------------------- users
@@ -436,7 +424,8 @@ def test_deleted_text_is_overwritten(store):
     sql(store, "UPDATE sessions SET user_id = 'anna', created_at = ?", OLD_TIME)
     sql(store, "PRAGMA wal_checkpoint(TRUNCATE)")
     assert b"very-secret-sentence" in Path(store.db_path).read_bytes()
-    store.cleanup_expired_sessions("anna", 1)
+    with store._writing() as connection:
+        delete_session_rows(connection, "chat")
     sql(store, "PRAGMA wal_checkpoint(TRUNCATE)")
     assert b"very-secret-sentence" not in Path(store.db_path).read_bytes()
 
