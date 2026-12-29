@@ -50,9 +50,9 @@ from backend.jobs import JobQueue, default_workers
 from backend.logger import log
 from backend.model_manager import model_manager
 from backend.network_sentry import check_airgap_status
+from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-WORKSPACE_DIR = os.path.join(PROJECT_ROOT, "workspace")
 os.makedirs(WORKSPACE_DIR, exist_ok=True)
 WEB_DIST = Path(PROJECT_ROOT) / "frontend-react" / "dist"
 OLLAMA_COMMAND = shutil.which("ollama") or os.path.join(
@@ -571,7 +571,8 @@ def delete_my_account(request: Request):
 def _delete_account_everywhere(username: str) -> None:
     removed = sharing.delete_account(username)
     for session_id in removed["session_ids"]:
-        shutil.rmtree(_session_workspace(session_id), ignore_errors=True)
+        if valid_session_id(session_id):  # an id stored by an older version could name another folder
+            shutil.rmtree(session_folder(session_id), ignore_errors=True)
     try:
         from backend.rag_engine import delete_owner_documents
 
@@ -656,17 +657,15 @@ def get_sessions(request: Request):
 @app.post("/sessions/new")
 def create_new_session(request: Request):
     session_id = db.create_session(user_id=request.state.user["username"])
-    os.makedirs(_session_workspace(session_id), exist_ok=True)
+    os.makedirs(session_folder(session_id), exist_ok=True)
     return {"success": True, "session_id": session_id}
-
-
-def _session_workspace(session_id: str) -> str:
-    return os.path.abspath(os.path.join(WORKSPACE_DIR, f"session_{session_id}"))
 
 
 def _resolve_session(session_id: Optional[str], username: str) -> str:
     if not session_id or session_id == "None":
         return db.create_session(user_id=username)
+    if not valid_session_id(session_id):
+        raise HTTPException(status_code=422, detail="Invalid session ID")
     if not db.session_exists(session_id):
         db.create_session_with_id(session_id, username)
     elif not db.session_belongs_to_user(session_id, username):
@@ -708,7 +707,7 @@ def _submit(request: Request, prompt, session_id, model_id, temperature, num_ctx
     session_id = _resolve_session(session_id, username)
     file_name = file_path = None
     if file and file.filename:
-        file_name, file_path = _save_upload(file, _session_workspace(session_id))
+        file_name, file_path = _save_upload(file, session_folder(session_id))
     params = {
         "model_id": model_id,
         "temperature": max(0.0, min(2.0, temperature)),
@@ -1125,7 +1124,9 @@ def download_file(request: Request, session_id: str, file_name: str):
     if not db.session_belongs_to_user(session_id, request.state.user["username"]):
         raise HTTPException(status_code=404, detail="Artifact not found")
     safe_file_name = os.path.basename(file_name)
-    session_workspace = _session_workspace(session_id)
+    if not valid_session_id(session_id):
+        raise HTTPException(status_code=422, detail="Invalid session ID")
+    session_workspace = session_folder(session_id)
     requested_file = os.path.abspath(os.path.join(session_workspace, safe_file_name))
     if os.path.commonpath([session_workspace, requested_file]) != session_workspace:
         raise HTTPException(status_code=403, detail="Invalid file path")
