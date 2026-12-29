@@ -272,3 +272,15 @@ def test_legacy_accounts_get_roles(tmp_path):
     sharing = Sharing(path)
     assert sharing.member("second")["role"] == "member"
     assert sharing.member("first")["role"] == "owner"
+
+
+def test_a_deleted_accounts_tool_permissions_do_not_pass_to_the_next_user_of_the_name():
+    from backend.contracts import Capability, ToolSpec
+    from backend.tools.registry import Registry
+
+    registry = Registry()
+    registry.register(ToolSpec("w", "x", {"type": "object", "properties": {}, "additionalProperties": False},
+                               frozenset({Capability.WRITE}), handler=lambda *_: None))
+    registry.grant("sam", "w", Capability.WRITE, granted_by=TEST_USER)
+    api.sharing.delete_account("sam")
+    assert registry.granted("sam", "w") == frozenset()

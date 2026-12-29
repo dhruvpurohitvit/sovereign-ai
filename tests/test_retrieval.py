@@ -302,3 +302,32 @@ def test_module_functions_and_deleting_without_the_model(tmp_path, monkeypatch, 
     assert engine.collection.count() == 1
     rag_engine.delete_owner_documents("bob")
     assert engine.collection.count() == 0
+
+
+@pytest.mark.parametrize("data", [
+    "Kündigung für Müller".encode("utf-16"),  # Notepad calls this one "Unicode"
+    "Kündigung für Müller".encode("utf-16-be").join([b"\xfe\xff", b""]),
+    "Kündigung für Müller".encode("cp1252"),  # older Windows programs
+    "Kündigung für Müller".encode("utf-8-sig"),
+])
+def test_text_files_of_windows_programs_are_readable(engine, tmp_path, data):
+    (tmp_path / "letter.txt").write_bytes(data + (b"" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else b"\r\nEnd"))
+    engine.ingest_document(str(tmp_path / "letter.txt"), "ann")
+    assert engine.search("Kündigung", "ann")[0].text.splitlines()[0] == "Kündigung für Müller"
+
+
+def test_one_damaged_character_does_not_spoil_the_rest(engine, tmp_path):
+    (tmp_path / "a.txt").write_bytes("छुट्टी für ".encode() + b"\xfc" + " Ende".encode())
+    engine.ingest_document(str(tmp_path / "a.txt"), "ann")
+    assert engine.search("Ende", "ann")[0].text == "छुट्टी für ü Ende"
+
+
+def test_word_search_keeps_vowel_signs_apart():
+    index = LexicalIndex([("water", "पानी"), ("drink", "पीना"), ("pen", "पैन")])
+    assert list(index.search("पानी", 5)) == ["water"]
+
+
+def test_word_search_ignores_accents_however_they_are_written():
+    index = LexicalIndex([("one", "café"), ("two", "cafe\u0301"), ("three", "tea")])
+    for query in ("cafe", "café", "cafe\u0301"):
+        assert set(index.search(query, 5)) == {"one", "two"}
