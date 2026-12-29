@@ -149,3 +149,22 @@ footer { max-width: 1440px; margin: 18px auto 0; color: #60786b; font-size: 11px
 .privacy-strip .status-dot { border-left: 0; padding-left: 0; margin-top: 0; }
 .think-toggle { white-space: nowrap; min-height: 32px; flex: 0 0 auto; }
 .think-toggle input[type=checkbox] { width: 14px; height: 14px; padding: 0; flex: 0 0 auto; }
+
+/* ---- Tools and the emergency stop ---- */
+.stop-bar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 1440px; margin: auto; padding: 8px 14px; background: #301c19; color: #ffd9cd; border: 1px solid #854b3c; border-radius: 0 0 8px 8px; font-size: 13px; }
+.stop-bar span { flex: 1; overflow-wrap: anywhere; }
+.stop-bar .secondary { color: #ffd9cd; }
+.stop-bar .notice { flex-basis: 100%; margin: 0; }
+.stop-button { background: #c93a20; color: #fff; border-radius: 7px; min-height: 44px; padding: 10px 18px; font-weight: 700; }
+.tool-card { display: grid; gap: 10px; padding: 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-light); font-size: 13px; }
+.tool-head, .tool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tool-head strong { overflow-wrap: anywhere; }
+.tool-head small, .author-text small, .tool-review small { color: var(--muted); }
+.tool-actions { align-items: end; border: 0; margin: 0; padding: 0; }
+.tool-actions label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.tool-actions .check-row input, .login-form .check-row input { width: 18px; }
+.author-text { border-left: 3px solid var(--orange); padding-left: 12px; }
+.author-text pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.tool-review { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; justify-items: start; }
+.tool-review code { display: block; }
+.nav-links { min-width: 0; overflow-x: auto; } /* one more item must not push "Sign out" off the screen */

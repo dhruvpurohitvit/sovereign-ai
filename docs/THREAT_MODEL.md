@@ -100,8 +100,18 @@ write, execute and desktop tools while it is present. Labels reduce injection bu
 ### 5. Tool poisoning (Phases 3, 6 and 7)
 
 A tool's description or output can contain instructions, and an update can change a tool after it was approved.
-**Plan:** a fixed list of allowed tools with pinned versions, a hash of every tool description approved by the
-administrator, a stop when the hash changes, and schema checks on arguments and results.
+**Done for MCP servers** (`backend/mcp/`, `backend/routes_tools.py`; tested with a hostile server in the real isolation):
+
+- The owner approves the program and each tool by hash. A changed program, script folder, description or schema switches it off
+  until a new approval, and a new approval starts without grants.
+- Servers have no network and only the folders the owner named. The Confidential profile starts none.
+- Results count as web content, so tools that change things are off afterwards, unless the owner marked the server as local-only.
+- The emergency stop ends every program started through `backend/isolation.py` and blocks new ones, also after a restart.
+
+**Not covered:** modules loaded from outside the script's folder (`python -m name`, a global `node_modules`), libraries beside the
+program itself, and files in folders the server may write to. The page warns about them. The script folder is hashed at each start,
+not while the server runs. Which capability a tool needs is the owner's judgement: a server with a writable folder can write there
+from any of its tools. The emergency stop does not end Docker runs or Ollama.
 
 ### 6. Sandbox escape
 
