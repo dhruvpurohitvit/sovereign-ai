@@ -575,6 +575,8 @@ class Session:
                 or not all(isinstance(e, dict) and isinstance(e.get("name"), str) and isinstance(e.get("value"), str)
                            for e in env):
             raise PolicyDenied("The command is not valid")
+        if command.replace("/", "\\").startswith("\\\\"):  # even asking whether it exists would call that computer
+            raise PolicyDenied("A program on another computer or a device cannot be run")
         limit = params.get("outputByteLimit")
         limit = min(limit, MAX_OUTPUT) if type(limit) is int and limit >= 0 else MAX_OUTPUT
         root = self.repository.root
@@ -593,7 +595,8 @@ class Session:
             raise FileNotFoundError("There is no such folder")
         where = cwd.relative_to(root).as_posix()
         shown = [f"program   {program}", *(f"argument  {arg}" for arg in args),
-                 *(f"setting   {e['name']}={e['value']}" for e in env), f"in        {where}"]
+                 *(f"setting   {e['name']}={e['value']}" for e in env), f"in        {where}",
+                 f"can read  the copy, and everything in {os.path.dirname(program)}"]
         # One row each, so that a line break inside an argument cannot make it look like two.
         text = "\n".join(line.replace("\n", "<U+000A>") for line in shown)
         self._ask("code.command", program, "The agent wants to RUN this command, without network and without changing "

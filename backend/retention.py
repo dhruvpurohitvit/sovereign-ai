@@ -31,7 +31,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from backend import audit, workspace
+from backend import audit, workspace, store
 from backend.db import db, delete_session_rows
 from backend.jobs import TERMINAL_STATUSES
 from backend.logger import log
@@ -64,7 +64,8 @@ def set_days(days: dict[str, int | None], *, actor: str) -> dict[str, int | None
             if value is None:
                 connection.execute("DELETE FROM retention WHERE kind = ?", (kind,))
             else:
-                connection.execute("INSERT OR REPLACE INTO retention (kind, days) VALUES (?, ?)", (kind, value))
+                connection.execute("INSERT INTO retention (kind, days) VALUES (?, ?) "
+                                   "ON CONFLICT (kind) DO UPDATE SET days = excluded.days", (kind, value))
     return get_days()
 
 
@@ -131,7 +132,7 @@ def _session_ids(connection: sqlite3.Connection) -> list[str]:
 
 def _has_jobs(connection: sqlite3.Connection) -> bool:
     # backend/jobs.py makes this table when the server starts, which may never have happened here.
-    return bool(connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'").fetchall())
+    return bool(store.columns(connection, "jobs"))
 
 
 def _plan(connection: sqlite3.Connection, session_id: str, days: dict[str, int | None]) -> _Plan:
@@ -289,6 +290,8 @@ def _forget_document(path: str, owner: str) -> None:
 
 def _compact() -> bool:
     """Rebuild the file without the deleted text and empty the write-ahead log. Not possible while others use it."""
+    if store.in_postgres(db.db_path):
+        return store.compact(db.db_path)
     try:
         with closing(db.get_connection()) as connection:
             connection.execute("VACUUM")

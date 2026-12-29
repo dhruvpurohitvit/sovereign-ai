@@ -34,9 +34,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from backend import audit, isolation, policy
+from backend import audit, isolation, policy, store
 from backend.contracts import Capability, ChildSpec, Feature, IsolationError, PolicyDenied, Profile
-from backend.db import DEFAULT_DB_PATH, PROJECT_ROOT
+from backend.store import DEFAULT_DB_PATH, PROJECT_ROOT
 from backend.mcp.client import Limits, McpClient, McpError
 
 _SERVER_NAME = re.compile(r"[a-z0-9_-]{1,32}")  # no dot, so mcp.<server>.<tool> can be read in one way only
@@ -81,6 +81,14 @@ class Tool:
     annotations: Mapping[str, Any] = field(default_factory=dict, compare=False)  # claims, only to be shown
 
 
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute("CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY, spec TEXT NOT NULL, "
+                       "approved TEXT, reason TEXT NOT NULL)")
+    connection.execute("CREATE TABLE IF NOT EXISTS mcp_tools (server TEXT NOT NULL, name TEXT NOT NULL, "
+                       "definition TEXT NOT NULL, annotations TEXT NOT NULL, seen TEXT NOT NULL, "
+                       "capabilities TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (server, name))")
+
+
 class Servers:
     """Safe to use from several threads. Call close() at shutdown."""
 
@@ -91,11 +99,7 @@ class Servers:
         self._starting: dict[str, threading.Lock] = {}  # one start at a time per server
         self._closed = False
         with closing(self._connect()) as connection, connection:
-            connection.execute("CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY, spec TEXT NOT NULL, "
-                               "approved TEXT, reason TEXT NOT NULL)")
-            connection.execute("CREATE TABLE IF NOT EXISTS mcp_tools (server TEXT NOT NULL, name TEXT NOT NULL, "
-                               "definition TEXT NOT NULL, annotations TEXT NOT NULL, seen TEXT NOT NULL, "
-                               "capabilities TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (server, name))")
+            create_tables(connection)
 
     # ------------------------------------------------------------ the list
 
@@ -128,7 +132,7 @@ class Servers:
     def tools(self, name: str | None = None) -> list[Tool]:
         """Every known tool, or those of one server, as they were last seen. Starts nothing."""
         with closing(self._connect()) as connection:
-            rows = connection.execute(f"{_SELECT_TOOL} WHERE ? IS NULL OR server = ? ORDER BY server, name",
+            rows = connection.execute(f"{_SELECT_TOOL} WHERE CAST(? AS TEXT) IS NULL OR server = ? ORDER BY server, name",
                                       (name, name))
             return [_tool(row) for row in rows]
 
@@ -337,7 +341,9 @@ class Servers:
                 if before and before.capabilities:
                     reason = "The server changed this tool after it was approved."
                     changed.append((before.name, reason))
-                connection.execute("INSERT OR REPLACE INTO mcp_tools VALUES (?, ?, ?, ?, ?, '[]', ?)",
+                connection.execute("INSERT INTO mcp_tools VALUES (?, ?, ?, ?, ?, '[]', ?) ON CONFLICT (server, name) "
+                                   "DO UPDATE SET definition = excluded.definition, annotations = excluded.annotations, "
+                                   "seen = excluded.seen, capabilities = excluded.capabilities, reason = excluded.reason",
                                    (name, tool["name"], json.dumps(tool), annotations, seen, reason))
         for tool_name, reason in changed:
             audit.record("mcp.changed", actor=actor, outcome="refused", target=f"mcp.{name}.{tool_name}", reason=reason)
@@ -391,7 +397,7 @@ class Servers:
         return next((server for server in self.list() if server.name == name), None)
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self._db_path, timeout=10)
+        return store.connect(self._db_path, timeout=10)
 
 
 _SELECT_SERVER = "SELECT name, spec, approved, reason FROM mcp_servers"

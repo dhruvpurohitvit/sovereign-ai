@@ -21,7 +21,8 @@ ASHA = ToolContext(TEST_USER, "s1", Profile.PERSONAL)
 MEMBER = "tools_member"
 ROUTES = [
     ("GET", "/tools"), ("GET", "/tools/status"), ("POST", "/tools/stop"), ("POST", "/tools/resume"),
-    ("POST", "/tools/grants"), ("POST", "/tools/grants/revoke"), ("POST", "/tools/servers"),
+    ("GET", "/tools/desktop"), ("POST", "/tools/desktop/allow"), ("POST", "/tools/desktop/forbid"),
+    ("POST", "/tools/desktop/decide"), ("POST", "/tools/desktop/switch"), ("POST", "/tools/grants"), ("POST", "/tools/grants/revoke"), ("POST", "/tools/servers"),
     ("GET", "/tools/servers/x/review"), ("POST", "/tools/servers/x/approve"), ("POST", "/tools/servers/x/inspect"),
     ("POST", "/tools/servers/x/revoke"), ("DELETE", "/tools/servers/x"),
     ("POST", "/tools/servers/x/tools/y/approve"), ("POST", "/tools/servers/x/tools/y/revoke"),
@@ -108,7 +109,7 @@ def test_nothing_is_granted_by_default_and_grants_end(client):
 def test_a_server_from_adding_to_removing(client, folders, isolated_python):  # noqa: F811
     listed = install(client, folders, isolated_python, grant=False)
     assert all(not tool["approved"] and not tool["capabilities"] for tool in listed)
-    assert client.get("/tools/status").json() == {"running": ["mcp:fake"], "stopped": False}
+    assert client.get("/tools/status").json() == {"running": ["mcp:fake"], "stopped": False, "asking": []}
     echo = shown(client, "mcp.fake.echo")
     assert echo["approved"] and echo["capabilities"] == ["read"] and echo["grants"] == []
 
@@ -205,7 +206,7 @@ def test_the_emergency_stop_works_while_a_call_hangs(client, folders, isolated_p
         started = time.monotonic()
         assert post(client, "/stop") == {"ended": ["mcp:fake"], "stopped": True}
         assert time.monotonic() - started < 15  # and not the 20 s for which the only worker thread is held
-        assert client.get("/tools/status").json() == {"running": [], "stopped": True}
+        assert client.get("/tools/status").json() == {"running": [], "stopped": True, "asking": []}
     finally:
         async def many_threads():
             anyio.to_thread.current_default_thread_limiter().total_tokens = before

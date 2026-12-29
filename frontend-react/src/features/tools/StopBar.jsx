@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
+import DesktopAsk from "./DesktopAsk";
 import { toolsApi } from "./toolsApi";
 
-// Stays at the top of every page while a tool server runs, and while tools are stopped.
+// Stays at the top of every page while a tool server or desktop control runs, and while
+// tools are stopped. Asks before each desktop action.
 export default function StopBar() {
-  const [status, setStatus] = useState({ running: [], stopped: false });
+  const [status, setStatus] = useState({ running: [], stopped: false, asking: [] });
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -17,14 +19,18 @@ export default function StopBar() {
 
   async function run(action) {
     setError("");
+    let worked = true;
     try {
       await action();
     } catch (requestError) {
       setError(requestError.message);
+      worked = false;
     }
     toolsApi.status().then(setStatus).catch(() => {});
+    return worked;
   }
 
+  const ask = !status.stopped && status.asking[0];
   if (!status.stopped && status.running.length === 0 && !error) return null;
   return (
     <div className="stop-bar" role="region" aria-label="Emergency stop">
@@ -40,6 +46,8 @@ export default function StopBar() {
         </>
       )}
       <ErrorNotice error={error} />
+      {ask && <DesktopAsk key={ask.id} ask={ask} onDecide={(allow) => run(() => toolsApi.decide(ask.id, allow))}
+        onStop={() => run(toolsApi.stop)} />}
     </div>
   );
 }

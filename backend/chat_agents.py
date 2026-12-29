@@ -14,7 +14,7 @@ from concurrent.futures import CancelledError
 from dataclasses import replace
 from typing import Callable, Literal
 
-from backend import agents, policy, table_examples
+from backend import agents, desktop, desktop_agent, isolation, policy, table_examples
 from backend.contracts import (
     AgentRecord, Capability, ContextSegment, InferenceRequest, PolicyDenied, ToolContext, ToolResult, ToolSpec,
 )
@@ -27,7 +27,7 @@ from backend.tools.registry import Registry
 from backend.websearch import chat as web_chat
 from backend.websearch import settings
 
-Choice = Literal["", "auto", "Document", "File", "Data", "Code", "Connected"]  # "" is the normal chat
+Choice = Literal["", "auto", "Document", "File", "Data", "Code", "Connected", "Desktop"]  # "" is the normal chat
 
 RECORDS: dict[str, AgentRecord] = {
     "Document": agents.AGENTS["Document"],
@@ -38,6 +38,9 @@ RECORDS: dict[str, AgentRecord] = {
     # The owner's approved MCP tools are added for each run.
     "Connected": AgentRecord("Connected", "You answer with the connected tools the owner has approved. Name the tool "
                              "each fact comes from.", ("web_search",), max_seconds=120.0),
+    # Apart too: what stands in a window can be written by anyone, like a web page.
+    "Desktop": AgentRecord("Desktop", "You help with one window of an app on the user's computer.",
+                           (desktop.LOOK, desktop.PRESS, desktop.TYPE, desktop.VISIT)),
 }
 
 # A guest gets only what is listed here, whatever was granted. Not MCP tools, which are programs of the owner that see
@@ -82,6 +85,8 @@ def account_refusal(username: str, tool: str) -> str:
     member = sharing.member(username)
     if member["disabled"]:
         return "The host has turned off your access."
+    if tool in desktop.TOOLS and member["role"] != "owner":
+        return "Only the owner of this computer can use this tool."
     if member["role"] in ("owner", "member"):
         return ""
     if member["role"] != "guest" or tool not in FILE_TOOLS | CODE_TOOLS:
@@ -135,7 +140,7 @@ class RunRegistry(Registry):
         return f"It needs {missing} access. The owner can grant it to {context.actor} on the Tools page."
 
     def call(self, name: str, arguments: dict, context: ToolContext) -> ToolResult:
-        if self._stopped.is_set():
+        if self._stopped.is_set() or (name in desktop.TOOLS and isolation.stopped()):
             raise CancelledError
         self._emit("stage", f"Using {name}")
         self._started = False
@@ -228,7 +233,12 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
     model = model_for("general") if model == "auto" else model
     stopped = threading.Event()
     line = _Line(scheduler(), model, stopped)
-    job["on_cancel"](line.stop)
+
+    def cancel() -> None:
+        line.stop()
+        desktop.cancel(session_id)
+
+    job["on_cancel"](cancel)
 
     web = web_chat.has_web(session_id)
     context = ToolContext(actor, session_id, settings.profile(), web)
@@ -243,6 +253,9 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
     emit("stage", f"Agent: {name}")
 
     refused = {spec.name: registry.refusal(spec, context) for spec in specs}
+    if name == "Desktop" and (reason := desktop.refusal(context.profile)
+                              or ("The emergency stop is on." if isolation.stopped() else "")):
+        refused = {"desktop control": reason}
     if all(refused.values()):  # also when there are no tools at all. Without a tool the model could only guess.
         answer = "The agent did not start, because it has no tool it may use."
         from_web, from_tools = False, True
@@ -252,10 +265,14 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
             if name == "Data" and (approved := table_examples.segments(actor, prompt)):
                 given = approved + given
                 record = replace(record, role_prompt=f"{record.role_prompt} {table_examples.HOW_TO_USE}")
-            result = agents.run_agent(record, prompt, given,
-                                      scheduler=line, registry=registry, context=context,
-                                      tool_first=name != "Code",
-                                      on_refusal=lambda tool, why: registry.note(tool, False, why))
+            if name == "Desktop":
+                with desktop.using(session_id):
+                    result = desktop_agent.run(line, registry, context, record, prompt)
+            else:
+                result = agents.run_agent(record, prompt, given,
+                                          scheduler=line, registry=registry, context=context,
+                                          tool_first=name != "Code",
+                                          on_refusal=lambda tool, why: registry.note(tool, False, why))
         except CancelledError:
             raise JobCancelled from None
         if stopped.is_set():
@@ -263,7 +280,8 @@ def run(job: dict, emit: Callable[[str, str], None]) -> dict:
         if result.outcome in ("failed", "busy", "cancelled"):  # the job fails, as in the normal chat
             raise RuntimeError(result.error)
         answer = result.answer.strip() or result.error or "The agent gave an empty answer."
-        from_web, from_tools = result.from_web, any(step["allowed"] for step in registry.steps)
+        from_tools = any(step["allowed"] for step in registry.steps)
+        from_web = result.from_web or (name == "Desktop" and from_tools)  # a window can show a mail or a web page
         # Once more: a grant may have been taken back meanwhile, or web content may have come in.
         after = replace(context, web_content_present=from_web)
         refused = {spec.name: registry.refusal(spec, after) or refused[spec.name] for spec in specs}

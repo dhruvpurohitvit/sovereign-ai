@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
+import DesktopApps from "./DesktopApps";
 import ServerCard from "./ServerCard";
 import ServerForm from "./ServerForm";
 import ToolCard from "./ToolCard";
@@ -42,6 +43,7 @@ export default function ToolsPage() {
       <ErrorNotice error={error} />
       {data && (
         <>
+          <DesktopApps onSwitch={load} />
           <section className="hub-section">
             <h2>Tools</h2>
             {data.tools.map((tool) => (

@@ -52,6 +52,8 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
   }
 
   function showOutcome(job) {
+    // The user has started another chat meanwhile. The answer is stored in its own.
+    if (ownSessionRef.current && ownSessionRef.current !== job.session_id) return;
     if (job.status === "done" && job.result) {
       const result = job.result;
       adoptSession(result.session_id || job.session_id);
@@ -66,6 +68,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     if (!id) return;
     try {
       const [history, artifactData] = await Promise.all([api.history(id), api.artifacts(id)]);
+      if (ownSessionRef.current && ownSessionRef.current !== id) return; // another chat was opened meanwhile
       setMessages(shownMessages(history.history || []));
       setArtifacts(artifactData.artifacts || []);
     } catch (requestError) {
@@ -84,7 +87,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
   async function newSession() {
     try {
       const result = await api.newSession();
-      rememberSession(result.session_id);
+      adoptSession(result.session_id);
       setMessages([]);
       setArtifacts([]);
       setFile(null);
@@ -92,6 +95,16 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     } catch (requestError) {
       setError(requestError.message);
     }
+  }
+
+  function openSession(id) {
+    if (busy || id === sessionId) return;
+    adoptSession(id);
+    setMessages([]);
+    setArtifacts([]);
+    setFile(null);
+    setError("");
+    loadSession(id);
   }
 
   async function sendMessage(event) {
@@ -123,7 +136,9 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     <div className="workspace-grid">
       <ChatSidebar
         sessionId={sessionId}
+        busy={busy}
         onNewSession={newSession}
+        onOpenSession={openSession}
         models={models}
         settings={settings}
         setSettings={setSettings}

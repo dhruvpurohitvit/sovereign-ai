@@ -12,10 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from backend import audit, backup, rag_engine, workspace
+from backend import audit, backup, rag_engine, store, workspace
 from backend.backup import ENTRY, HEADER, PIECE, TAG, BackupError
 from backend.db import MIGRATIONS, PROJECT_ROOT, DatabaseManager
 from test_retention import SmallEmbedder
+
+# With PostgreSQL there is one test, in test_move.py. These replace and damage the SQLite file itself.
+pytestmark = pytest.mark.skipif(store.postgres is not None, reason="about the SQLite file")
 
 PASSPHRASE = "correct horse battery"
 

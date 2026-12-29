@@ -68,9 +68,11 @@ an operating-system rule closes that (decision 3 in the roadmap).
 | Ollama on Linux and macOS | **Not isolated** | read |
 | Ollama desktop app, no longer used by Sovereign on Windows | **Held a connection to 185.199.110.133:443 (GitHub) while idle.** Its log shows an hourly update check | tested |
 | `ollama pull` | On Windows a temporary, unblocked Ollama that is stopped afterwards. Logged with the model name when started from the Model hub | tested |
+| PostgreSQL | Only on this computer, by a connector in plain Python that the firewall sees. A password or link is accepted only from this computer | tested |
+| Docker Desktop | Opened after the owner switched it on (`egress.open_docker`, logged). Never stopped or reset | tested with a stand-in |
 | `docker run` | No longer downloads a missing image (`--pull never`); containers have no network | tested |
 
-Only `egress.run` starts programs, and only the Docker sandbox and the host's Ollama commands use it. Docker,
+Programs start only through `egress.run` (Docker, the host's Ollama commands), `backend/isolation.py` (without network), the web search helper, and `egress.open_app` (apps the owner allowed). Docker,
 and Ollama outside Windows, are **not** isolated yet, so rule 2 is only partly met.
 
 The rules are read back and tested at each start, not while Ollama runs: an administrator who removes one is noticed at
@@ -123,6 +125,31 @@ hostile table could still lead the model to a wrong query that somebody approves
 **What remains:** Word files are written from passages between plain `<context>` tags, which a document could close, and a misled model that writes something false or imitates a note of ours
 in its answer. The list of tool steps under an answer comes from the server.
 
+### 4b. Desktop control (Phase 7)
+
+Off until the owner turns the switch on, which is nothing but the grants for its tools. Off in Confidential, only on Windows, only for the owner (`backend/desktop.py`, tested).
+
+- **Text in a window gives orders:** the steps and the typed text are made from the user's words before any window is read; the plan
+  is only told how many buttons and text boxes there are. The model then only picks which control is meant.
+- **What is asked:** every press and text waits for a click that shows program, window, control and text. For an app where the owner chose
+  "risky actions only", a short list in code (search, play, tabs, digits in Calculator) is done without a question. Everything else is asked.
+- **Wi-Fi, Bluetooth, VPN, firewall, shutting down:** controls with such English names are refused in every app, and Windows Settings can never be
+  allowed. It is a list of words, so a control with another name or language is only stopped by the question.
+- **Apps that run what is typed** (Claude, ChatGPT, Codex, Docker Desktop) are asked about every time.
+- **The agent approves itself:** the user's own browsers, where Sovereign is shown, can never be allowed. Nor can terminals, script hosts and system
+  tools. This is a list of names, so a renamed or unknown program of that kind gets through if the owner allows it.
+- **Something changes while the question waits:** stop, grant, app, web text and the control itself are checked again after the click.
+- **Passwords:** the content of a password box is never read, and nothing is typed there. A password shown as plain text is read.
+- **The wrong window:** no mouse or keyboard is imitated. Controls of another process inside the window, such as a web page, are left out.
+
+- **The separate Chrome** (`backend/desktop_browser.py`): an empty profile, recognised by its command line at every look. A site is opened only when the user
+  named it, anything else becomes a search. Addresses of this computer and network are refused in the address, in links, and by Chrome's own host
+  rules (tested, the last one in a real Chrome). A public name whose DNS entry points into the network is not caught by them. Links to public sites are pressed unasked, other buttons of a page never.
+
+**What remains:** words for a search go to DuckDuckGo without the filter of threat 3, because the user wrote them. Chrome itself can contact Google, and whoever signs in there gives the agent that sign-in.
+A link's address can carry something the page chose, but not the user's data. An allowed app that is closed is opened when the user names it, and it is not confined. It has its own network access, files and "Open" window; Sovereign's firewall does not cover it. An app
+names its own buttons, so a hostile one can mislead the person who clicks "Allow". An action already sent to an app cannot be recalled by the stop.
+
 ### 5. Tool poisoning (Phases 3, 6 and 7)
 
 A tool's description or output can contain instructions, and an update can change a tool after it was approved.
@@ -137,12 +164,12 @@ A tool's description or output can contain instructions, and an update can chang
 **Not covered:** modules loaded from outside the script's folder (`python -m name`, a global `node_modules`), libraries beside the
 program itself, and files in folders the server may write to. The page warns about them. The script folder is hashed at each start,
 not while the server runs. Which capability a tool needs is the owner's judgement: a server with a writable folder can write there
-from any of its tools. The emergency stop does not end Docker runs or Ollama.
+from any of its tools. The emergency stop ends Docker runs, but not Docker itself or Ollama.
 
 ### 6. Sandbox escape
 
 **Docker** runs have no network, no capabilities, a user without rights, a read-only file system, limits on memory, processor time,
-processes and output, and images pinned to a digest that are never downloaded by themselves. The attack suite in `tests/sandbox_attacks/`
+processes and output, and images pinned to a digest that are downloaded only after the owner's click. Every run is in the audit log before it starts. The attack suite in `tests/sandbox_attacks/`
 runs in CI on Linux. A fault in Docker or the system kernel would still get out.
 
 **Python in the browser** runs in a worker inside a sandboxed frame without an address of its own. A breach stops it, is logged, and blocks
@@ -156,8 +183,7 @@ of the files of its own chat, never of another chat or user (tested). It has no 
 Retrieval filters by owner and returns nothing when the owner is missing. The baseline tests this directly.
 Gaps:
 
-- The owner's retention page also removes indexed text and job records (tested). The older clean-up at sign-in, which deletes chats
-  that were started more than 30 days ago, **does not** (read).
+- The owner's retention page also removes indexed text and job records (tested). Nothing else deletes chats by age.
 - Behind Tailscale Funnel every visitor appears as 127.0.0.1, so the limit on wrong invite and pairing codes is
   shared: one visitor's mistakes can lock out everyone (read).
 
@@ -170,7 +196,7 @@ encrypt the app's own data in Phase 8, with the key held by the operating system
 ### 9. Supply chain
 
 `requirements.txt` has no versions or hashes. The installer runs the latest `uv` script and the latest `main` branch
-without a checksum (Node.js is checked). Models downloaded from Hugging Face are not checked (read).
+without a checksum (Node.js is checked). GGUF models from Hugging Face are checked against the published checksum.
 Since Phase 2 a model with a wrong checksum is deleted. The offline bundle (`scripts/make_offline_bundle.py`) locks every package by hash, and
 its installer checks every file before it runs anything. The bundle is not signed: its SHA-256 has to travel separately.
 

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, audit, chat_agents, rag_engine, routes_tools, table_examples, workspace
+from backend import api, audit, chat_agents, desktop, rag_engine, routes_tools, table_examples, workspace
 from backend.auth import hash_password
 from backend.contracts import Capability, PolicyDenied, Profile, ToolContext
 from backend.db import db
@@ -213,7 +213,7 @@ def test_the_plain_rule(prompt, file_name, agent):
 def test_every_named_tool_exists_except_web_search():
     known = {spec.name for spec in routes_tools.current_registry().specs()}
     named = {tool for record in chat_agents.RECORDS.values() for tool in record.tools}
-    assert named - known == {"web_search"}
+    assert named - known == {"web_search"} | desktop.TOOLS  # those need the Personal profile
     assert set(chat_agents.RECORDS) | {"", "auto"} == set(chat_agents.Choice.__args__)
 
 

@@ -4,14 +4,13 @@ scripted and the tools are small functions. test_agents.py tests the loop alone,
 """
 
 import json
-import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 import pytest
 
-from backend import audit
+from backend import audit, store
 from backend.agents import run_agent
 from backend.contracts import AgentRecord, Capability, ContextSegment, Profile, ToolContext, ToolSpec
 from backend.inference.fake import FakeBackend
@@ -302,7 +301,7 @@ def test_the_time_runs_out_during_a_tool_call(world):
 
 
 def test_unreadable_grants_end_the_run_with_a_result(world):
-    with sqlite3.connect(world.database) as connection:
+    with store.connect(str(world.database)) as connection:
         connection.execute("DROP TABLE tool_grants")
     connection.close()
     result = world.run([{"answer": "ok"}])

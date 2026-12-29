@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from backend import store
 from backend.contracts import ContextSegment
 from backend.db import DEFAULT_DB_PATH, db
 from backend.websearch import chat as web_chat
@@ -31,14 +32,16 @@ router = APIRouter(prefix="/table-examples")
 
 
 def _connect() -> closing[sqlite3.Connection]:
-    connection = sqlite3.connect(DEFAULT_DB_PATH, timeout=30, isolation_level=None)  # each statement is saved
-    connection.row_factory = sqlite3.Row
-    return closing(connection)
+    return closing(store.connect(DEFAULT_DB_PATH, each_saved=True))
+
+
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute("CREATE TABLE IF NOT EXISTS table_examples (id INTEGER PRIMARY KEY, username TEXT NOT NULL, "
+                       "question TEXT NOT NULL, sql TEXT NOT NULL, at TEXT NOT NULL, UNIQUE (username, question, sql))")
 
 
 with _connect() as _connection:
-    _connection.execute("CREATE TABLE IF NOT EXISTS table_examples (id INTEGER PRIMARY KEY, username TEXT NOT NULL, "
-                        "question TEXT NOT NULL, sql TEXT NOT NULL, at TEXT NOT NULL, UNIQUE (username, question, sql))")
+    create_tables(_connection)
 
 
 def examples(username: str) -> list[dict]:
@@ -100,7 +103,8 @@ def remember(body: Remember, request: Request):
     if len(examples(username)) >= MAX_EXAMPLES:
         raise HTTPException(status_code=409, detail="Too many remembered questions. Delete some in Settings first.")
     with _connect() as connection:
-        connection.execute("INSERT OR IGNORE INTO table_examples (username, question, sql, at) VALUES (?, ?, ?, ?)",
+        connection.execute("INSERT INTO table_examples (username, question, sql, at) VALUES (?, ?, ?, ?) "
+                           "ON CONFLICT DO NOTHING",
                            (username, question[:MAX_QUESTION], body.sql, datetime.now(timezone.utc).isoformat()))
     return {"remembered": True}
 

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from backend import isolation, policy
+from backend import desktop, isolation, policy
 from backend.auth import SESSION_COOKIE, current_user
 from backend.contracts import AuditUnavailable, Capability, Feature, IsolationError, PolicyDenied
 from backend.db import db
@@ -47,6 +47,7 @@ def _build() -> tuple[Registry, dict[str, str]]:
     for spec in (*CHAT_TOOLS, DESCRIBE_TABLE, QUERY_TABLE):
         registry.register(spec)
     flow.register_tool(registry)
+    desktop.register_tools(registry, settings.profile())
     return registry, bridge.register_tools(registry, servers())
 
 
@@ -97,9 +98,10 @@ def _errors():
 # ------------------------------------------------------------ emergency stop
 
 @router.get("/status")
-async def status():
-    """Asked every few seconds by the stop button."""
-    return {"running": isolation.running(), "stopped": isolation.stopped()}
+async def status(name: str = Depends(owner)):
+    """Asked every few seconds by the stop button. `asking` are the desktop actions that wait for the owner."""
+    return {"running": isolation.running() + desktop.running(), "stopped": isolation.stopped(),
+            "asking": desktop.waiting(name)}
 
 
 @router.post("/stop")
@@ -119,6 +121,63 @@ def resume(name: str = Depends(owner)):
     with _errors():
         isolation.allow_again(actor=name)
     return {"stopped": False}
+
+
+# --------------------------------------------------------- desktop control
+
+class DesktopApp(BaseModel):
+    key: str
+    risky_only: bool | None = None  # None: only risky actions are asked, where that is possible
+
+
+class Switch(BaseModel):
+    on: bool
+
+
+class Decision(BaseModel):
+    id: str
+    allow: bool
+
+
+@router.get("/desktop")
+def desktop_overview(name: str = Depends(owner)):
+    refused = desktop.refusal(settings.profile())
+    return {"reason": refused, "on": not refused and desktop.is_on(name),
+            "allowed": [vars(app) for app in desktop.allowed()], "open": [] if refused else desktop.open_programs()}
+
+
+@router.post("/desktop/switch")
+def desktop_switch(body: Switch, name: str = Depends(owner)):
+    with _errors():
+        refused = desktop.refusal(settings.profile())
+        if body.on and refused:
+            raise PolicyDenied(refused)
+        desktop.switch(body.on, current_registry(), actor=name)
+    return {"on": body.on}
+
+
+@router.post("/desktop/allow")
+def desktop_allow(body: DesktopApp, name: str = Depends(owner)):
+    with _errors():
+        if refused := desktop.refusal(settings.profile()):
+            raise PolicyDenied(refused)
+        desktop.allow(body.key, body.risky_only, actor=name)
+    return {"allowed": True}
+
+
+@router.post("/desktop/forbid")
+def desktop_forbid(body: DesktopApp, name: str = Depends(owner)):
+    with _errors():
+        desktop.forbid(body.key, actor=name)
+    return {"allowed": False}
+
+
+@router.post("/desktop/decide")
+async def desktop_decide(body: Decision, name: str = Depends(owner)):
+    """The owner's click on one action. Async, so that tools that hang cannot keep a "no" from arriving."""
+    if not desktop.decide(body.id, body.allow, actor=name):
+        raise HTTPException(status_code=404, detail="This was already decided, or it took too long.")
+    return {"decided": True}
 
 
 # ------------------------------------------------------------ tools and grants

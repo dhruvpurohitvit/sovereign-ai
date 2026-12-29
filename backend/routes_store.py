@@ -81,10 +81,11 @@ def export_audit_log(user: str = needs("audit.read")):
     The log as a text file. The first line says whether the chain was intact; the others are the lines of the log
     exactly as stored, also unreadable ones, so the chain can be checked again elsewhere.
     """
+    before = _answer(audit.verify)  # writing an entry can hide that audit.head was missing
     _answer(audit.record, "audit.export", actor=user, outcome="allowed")
     checked = _answer(audit.verify)
-    first = {"export": {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": checked.ok,
-                        "entries": checked.entries, "first_bad": checked.first_bad}}
+    first = {"export": {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": before.ok and checked.ok,
+                        "entries": checked.entries, "first_bad": before.first_bad or checked.first_bad}}
     with audit._locked():
         view = audit._open_log()
 

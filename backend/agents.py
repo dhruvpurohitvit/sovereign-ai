@@ -177,7 +177,7 @@ def run_agent(
         problem = ""
         for _attempt in range(2):  # the second one is the single repair
             question = f"{task}\n\nYour last reply could not be used: {problem}" if problem else task
-            request = _request(record, question, schema, catalogue, given, found)
+            request = build_request(record, question, schema, catalogue, given, found)
             if request is None:
                 return ended("failed", error=f"The task is too long for the context of {record.name}.")
             try:
@@ -225,7 +225,7 @@ def run_agent(
     return ended("max_steps", error=f"{record.name} found no answer in {record.max_steps} steps.")
 
 
-def _request(record: AgentRecord, question: str, schema: dict, catalogue: list[ContextSegment],
+def build_request(record: AgentRecord, question: str, schema: dict, catalogue: list[ContextSegment],
              given: list[ContextSegment], found: list[ContextSegment]) -> InferenceRequest | None:
     """The next question to the model, with the texts shortened to fit. None when even that is too long."""
     system = f"{record.role_prompt}\n\n{RULES}"

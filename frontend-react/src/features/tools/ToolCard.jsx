@@ -1,12 +1,6 @@
 import { useState } from "react";
 import { toolsApi } from "./toolsApi";
-
-// Text from a tool's author. React shows it as plain text; hidden characters are made visible, because they can
-// reverse or hide what the owner is about to approve.
-const visible = (text) =>
-  // eslint-disable-next-line no-control-regex
-  text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|\p{Cf}/gu, (letter) =>
-    `[U+${letter.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
+import { visible } from "./visible";
 
 function AuthorText({ tool }) {
   const claims = Object.keys(tool.annotations).length > 0;
