@@ -171,7 +171,7 @@ class Registry:
                 (actor, tool, capability.value, granted_by, _now(), expires_at.timestamp() if expires_at else None),
             )
 
-    def revoke(self, actor: str, tool: str, capability: Capability | None = None) -> None:
+    def revoke(self, actor: str, tool: str, capability: Capability | None = None, *, revoked_by: str = "") -> None:
         """Take back one capability, or all of them. Works for a tool that is no longer registered."""
         value = Capability(capability).value if capability is not None else None
         with closing(self._connect()) as connection, connection:
@@ -180,7 +180,8 @@ class Registry:
                 (actor, tool, value, value),
             )
         # After the delete, unlike everywhere else: a broken audit log must not keep a grant alive.
-        audit.record("tool.revoke", actor=actor, outcome="info", target=tool, details={"capability": value or "all"})
+        audit.record("tool.revoke", actor=revoked_by or "system", outcome="info", target=tool,
+                     details={"user": actor, "capability": value or "all"})
 
     def granted(self, actor: str, tool: str) -> frozenset[Capability]:
         with closing(self._connect()) as connection:

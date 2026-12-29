@@ -582,7 +582,7 @@ class Session:
         if os.path.isabs(command):
             program = command
         elif "/" in command or "\\" in command:
-            program = str(cwd / self.repository.locate(str(cwd / command)))
+            program = str(root / self.repository.locate(str(cwd / command)))
         else:
             program = _find_program(command, self.repository.folder)
         if not program or not os.path.isfile(program):
@@ -623,11 +623,14 @@ class Session:
             reader.start()
             deadline = time.monotonic() + COMMAND_SECONDS
             try:
-                while reader.is_alive() and time.monotonic() < deadline:
+                # Both: a program can close its output and go on, or end and leave another one writing.
+                while (reader.is_alive() or child.poll() is None) and time.monotonic() < deadline:
                     reader.join(0.2)
-                stopped = reader.is_alive()
+                    if not reader.is_alive() and child.poll() is None:
+                        time.sleep(0.05)
+                stopped = reader.is_alive() or child.poll() is None
             finally:
-                child.kill() if reader.is_alive() else None
+                child.kill() if reader.is_alive() or child.poll() is None else None
             reader.join()
             code = child.wait()
         return {"output": kept.decode("utf-8", "replace"), "truncated": total > len(kept),

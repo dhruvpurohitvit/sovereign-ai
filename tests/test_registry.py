@@ -252,6 +252,14 @@ def test_no_audit_entry_no_call(tools, monkeypatch, failure):
     assert not tools.call("missing", {}, ASHA).ok  # a refusal stays a refusal and does not raise
 
 
+def test_the_log_names_who_took_a_grant_back_and_from_whom(tools, monkeypatch):
+    entries = []
+    monkeypatch.setattr(registry_module.audit, "record", lambda event, **fields: entries.append((event, fields)))
+    tools.revoke("asha", "echo", revoked_by="owner")
+    assert [(event, fields["actor"], fields["details"]["user"]) for event, fields in entries] == [
+        ("tool.revoke", "owner", "asha")]
+
+
 def test_without_audit_nothing_is_granted_but_a_revoke_still_works(tools, monkeypatch):
     add(tools, capabilities=(READ, WRITE))
     allow(tools)

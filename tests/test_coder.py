@@ -10,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -488,6 +489,29 @@ def test_a_command_that_never_ends_or_writes_too_much_is_cut(run, monkeypatch):
         {"call": "terminal/output", "params": {"terminalId": "terminal-1"}}])
     assert len(done.answers[1]["output"]) == 100 and done.answers[1]["truncated"]
     assert done.answers[1]["exitStatus"] == {"exitCode": None, "signal": "SIGKILL"}
+
+
+@with_agent
+def test_a_command_that_closes_its_output_and_goes_on_is_cut_too(run, monkeypatch):
+    monkeypatch.setattr(coder, "COMMAND_SECONDS", 4)
+    started = time.monotonic()
+    done = run([{"call": "terminal/create", "params": {"command": PYTHON, "args": [
+        "-I", "-c", "import os, time\nos.close(1); os.close(2); time.sleep(40)"]}},
+        {"call": "terminal/output", "params": {"terminalId": "terminal-1"}}])
+    assert done.answers[1]["exitStatus"] == {"exitCode": None, "signal": "SIGKILL"}
+    assert time.monotonic() - started < 35
+
+
+@with_agent
+def test_a_program_of_the_copy_is_found_from_the_folder_the_command_runs_in(run, repo):
+    (repo / "src" / "tool.exe").write_bytes(Path(SHELL).read_bytes())
+    (repo / "src" / "tool.exe").chmod(0o755)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "tool")
+    done = run([{"call": "terminal/create", "params": {
+        "command": "./tool.exe", "cwd": "src", "args": ["/c" if WINDOWS else "-c", "echo found"]}},
+        {"call": "terminal/output", "params": {"terminalId": "terminal-1"}}])
+    assert "found" in done.answers[1].get("output", ""), done.answers
 
 
 @with_agent

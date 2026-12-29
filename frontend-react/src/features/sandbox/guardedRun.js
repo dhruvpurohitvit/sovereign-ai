@@ -1,7 +1,7 @@
 // Runs Python only while the server says this user is not blocked, and reports every breach to it.
 // When the server cannot be told, the breach is remembered in this browser and Python stays blocked.
 import { api } from "../../api";
-import { approveAgain, BREACHES, MAX_FILES, runPython } from "../../sandbox";
+import { approveAgain, BREACHES, FILE_NAME, MAX_FILES, runPython } from "../../sandbox";
 
 const unreportedKey = (user) => `sovereign-sandbox-unreported:${user}`;
 
@@ -25,7 +25,9 @@ async function chatFiles(sessionId, listed, code) {
   const files = {};
   const left = [];
   let room = MAX_FILES;
-  for (const file of [...listed].sort((a, b) => named(b) - named(a) || a.size - b.size)) {
+  // One name that Python cannot use must not stop every run in this chat.
+  const usable = listed.filter(({ name }) => FILE_NAME.test(name));
+  for (const file of usable.sort((a, b) => named(b) - named(a) || a.size - b.size)) {
     if (file.size <= room) {
       files[file.name] = await api.sandboxFile(sessionId, file.name);
       room -= file.size;

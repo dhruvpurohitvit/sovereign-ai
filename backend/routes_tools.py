@@ -164,9 +164,9 @@ def grant(body: Grant, name: str = Depends(owner)):
 
 
 @router.post("/grants/revoke")
-def revoke_grant(body: Grant):
+def revoke_grant(body: Grant, name: str = Depends(owner)):
     with _errors():
-        Registry().revoke(body.user, body.tool, body.capability)
+        Registry().revoke(body.user, body.tool, body.capability, revoked_by=name)
     return {"granted": False}
 
 
@@ -183,11 +183,11 @@ def _tool(tool: Tool) -> dict:
             "capabilities": sorted(tool.capabilities), "approved": bool(tool.capabilities), "seen": tool.seen}
 
 
-def _forget_grants(prefix: str) -> None:
+def _forget_grants(prefix: str, name: str) -> None:
     registry = Registry()
     for grant in registry.grants():
         if grant["tool"] == prefix or grant["tool"].startswith(f"{prefix}."):
-            registry.revoke(grant["user"], grant["tool"])
+            registry.revoke(grant["user"], grant["tool"], revoked_by=name)
 
 
 # ------------------------------------------------------------ MCP servers
@@ -227,7 +227,7 @@ def review_server(server: str):
 @router.post("/servers/{server}/approve")
 def approve_server(server: str, body: Seen, name: str = Depends(owner)):
     with _errors():
-        _forget_grants(f"mcp.{server}")  # they were given to the program as it was
+        _forget_grants(f"mcp.{server}", name)  # they were given to the program as it was
         servers().approve(server, body.seen, actor=name)
     return {"approved": True}
 
@@ -250,7 +250,7 @@ def revoke_server(server: str, name: str = Depends(owner)):
 def remove_server(server: str, name: str = Depends(owner)):
     with _errors():
         servers().remove(server, actor=name)
-        _forget_grants(f"mcp.{server}")  # another server may get this name one day
+        _forget_grants(f"mcp.{server}", name)  # another server may get this name one day
     return {"removed": True}
 
 
@@ -258,7 +258,7 @@ def remove_server(server: str, name: str = Depends(owner)):
 def approve_tool(server: str, tool: str, body: ToolApproval, name: str = Depends(owner)):
     with _errors():
         # The grants were given to the tool as it was. For what it is now they have to be given again.
-        _forget_grants(f"mcp.{server}.{tool}")
+        _forget_grants(f"mcp.{server}.{tool}", name)
         servers().approve_tool(server, tool, body.seen, body.capabilities, actor=name)
     return {"approved": True}
 

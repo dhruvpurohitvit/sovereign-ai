@@ -10,6 +10,7 @@ const LOAD_MS = 60_000;
 const MAX_TIMEOUT_MS = 120_000;
 const MAX_CODE = MIB; // characters
 export const MAX_FILES = 25 * MIB; // all files together
+export const FILE_NAME = /^[^/\\\0]{1,200}$/;
 const MAX_OUTPUT = 256 * 1024; // characters, stdout and stderr together
 const MAX_MEMORY = 512 * MIB; // Python's WebAssembly memory
 const MAX_DETAIL = 300;
@@ -60,7 +61,7 @@ function inputProblem(code, files, timeoutMs) {
   if (!(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) return `The time limit must be 1 to ${MAX_TIMEOUT_MS} ms.`;
   let size = 0;
   for (const [name, content] of Object.entries(files)) {
-    if (!/^[^/\\\0]{1,200}$/.test(name) || name === "." || name === "..") return "A file name is not allowed.";
+    if (!FILE_NAME.test(name) || name === "." || name === "..") return "A file name is not allowed.";
     if (typeof content !== "string" && !(content instanceof Uint8Array)) return "A file is neither text nor bytes.";
     size += content.length;
   }

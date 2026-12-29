@@ -716,14 +716,19 @@ def _save_upload(upload: UploadFile, workspace: str) -> tuple[str, str]:
     path = os.path.join(workspace, name)
     limit = MAX_UPLOAD_MB * 1024 * 1024
     written = 0
-    with open(path, "wb") as out:
-        while chunk := upload.file.read(1024 * 1024):
-            written += len(chunk)
-            if written > limit:
-                out.close()
-                os.remove(path)
-                raise HTTPException(status_code=413, detail=f"File is larger than {MAX_UPLOAD_MB} MB")
-            out.write(chunk)
+    # Under another name first: a file with this name that is there already stays until the new one is complete.
+    part = os.path.join(workspace, f".upload-{secrets.token_hex(8)}")
+    try:
+        with open(part, "wb") as out:
+            while chunk := upload.file.read(1024 * 1024):
+                written += len(chunk)
+                if written > limit:
+                    raise HTTPException(status_code=413, detail=f"File is larger than {MAX_UPLOAD_MB} MB")
+                out.write(chunk)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return name, path
 
 
