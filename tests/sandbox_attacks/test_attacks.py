@@ -3,6 +3,7 @@ Real attacks on the real sandbox. Skipped when Docker is not running or a pinned
 Run with -s to see the measurements.
 """
 
+import json
 import subprocess
 import sys
 import time
@@ -208,6 +209,18 @@ print("done")
 """)
     assert result["success"], result["stderr"]
     assert result["stdout"] == "['main.py']\ndone\n"
+
+
+def test_the_proxy_password_of_the_user_stays_outside(attack, tmp_path, monkeypatch):
+    # A config folder of its own has no contexts, so name the engine that is in use now.
+    host = ask_docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.strip()
+    kinds = ("httpProxy", "httpsProxy", "ftpProxy", "noProxy", "allProxy")
+    proxies = {"default": {kind: "http://user:secret@proxy.example:3128" for kind in kinds}}
+    (tmp_path / "config.json").write_text(json.dumps({"proxies": proxies}))
+    monkeypatch.setenv("DOCKER_HOST", host)
+    monkeypatch.setenv("DOCKER_CONFIG", str(tmp_path))
+    result = attack("import os; print([v for k, v in os.environ.items() if 'proxy' in k.lower() and v])")
+    assert result["success"] and result["stdout"] == "[]\n"
 
 
 def test_no_way_to_more_privileges(attack):
