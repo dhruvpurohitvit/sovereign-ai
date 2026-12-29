@@ -151,7 +151,7 @@ def test_the_normal_chat_does_not_know_of_agents(world, monkeypatch):
         done = api.jobs.wait(job["job_id"], MEMBER, timeout=WAIT)
         assert done["result"]["final_output"] == "hello" and "tool_steps" not in done["result"]
     assert set(seen[0]["config"]) == {
-        "model_id", "temperature", "num_ctx", "system_prompt", "allow_code", "think", "on_token"}
+        "model_id", "temperature", "num_ctx", "system_prompt", "allow_code", "allow_files", "think", "on_token"}
 
 
 def test_an_unknown_agent_is_refused(world):

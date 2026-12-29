@@ -114,6 +114,9 @@ That is the normal chat, where the model has no tools and code runs only when th
 "Use tools" is separate: there, documents, earlier answers and tool results are labelled data in a user message, every tool needs the
 owner's grant, and web text turns off tools that change things (tested). Labels reduce injection but do not stop it: the permission check does.
 
+The normal chat tells the model the names and column titles of the chat's CSV files. Whoever made the file chose those words, so
+they go into the same separate block as web text (tested with hostile titles), and only for a person who may use files.
+
 **What remains:** the system message of the normal chat, and a misled model that writes something false or imitates a note of ours
 in its answer. The list of tool steps under an answer comes from the server.
 

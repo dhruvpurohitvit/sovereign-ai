@@ -9,10 +9,12 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from backend.agent.state import AgentState
 from backend.context import build_messages
+from backend.contracts import ContextSegment, ToolContext
 from backend.db import db
 from backend.logger import get_logger
 from backend.model_manager import model_manager
 from backend.rag_engine import query_rag
+from backend.tools.chat_tools import table_segments
 from backend.websearch import chat as web_chat
 
 log = get_logger("agent.generation")
@@ -147,6 +149,13 @@ class Generation:
             code = f"Could not read uploaded file: {error}"
         return f"{prompt}\n\nUPLOADED CODE:\n{code}" if code else prompt
 
+    def _tables(self, state: AgentState) -> list[ContextSegment]:
+        """What the chat's CSV files are called and which columns they have, for a person who may use files."""
+        owner = db.get_session_owner(state["session_id"])
+        if not owner or (state.get("config") or {}).get("allow_files", True) is False:
+            return []
+        return table_segments(ToolContext(owner, state["session_id"]), state["prompt"], state.get("file_path"))
+
     # ------------------------------------------------------------------- nodes
 
     def rag_node(self, state: AgentState):
@@ -176,9 +185,9 @@ class Generation:
         )
         messages = [SystemMessage(content=self._system_text(state, wants_code)),
                     *self._history_messages(state["session_id"])]
-        web = web_chat.segments(state["session_id"])
-        if web:  # as data in a message of its own, never in the system message
-            messages.append(HumanMessage(content=build_messages("", web, [], "")[1]["content"]))
+        outside = web_chat.segments(state["session_id"]) + self._tables(state)
+        if outside:  # as data in a message of its own, never in the system message
+            messages.append(HumanMessage(content=build_messages("", outside, [], "")[1]["content"]))
 
         if self.is_image_file(file_path):
             try:

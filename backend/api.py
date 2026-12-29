@@ -165,6 +165,7 @@ def run_agent_job(job: dict, emit) -> dict:
             "num_ctx": params.get("num_ctx", 8192),
             "system_prompt": params.get("system_prompt", ""),
             "allow_code": params.get("allow_code", True),
+            "allow_files": params.get("allow_files", True),
             "think": bool(params.get("think", False)),
             "on_token": on_token,
         },

@@ -14,12 +14,13 @@ import os
 import tempfile
 from pathlib import Path
 
-from backend.contracts import Capability, PolicyDenied, ToolContext, ToolSpec
+from backend.contracts import Capability, ContextSegment, PolicyDenied, ToolContext, ToolSpec
 from backend.db import db
 from backend.workspace import session_folder
 
 MAX_NAMES = 200
 MAX_PASSAGES = 4
+MAX_TABLES = 5  # described to the model in the normal chat
 _NO_FILE = "There is no file with that name in this chat."
 
 
@@ -45,6 +46,26 @@ def _files(context: ToolContext) -> dict[str, str]:
     with os.scandir(folder) as entries:
         return {entry.name: entry.path for entry in sorted(entries, key=lambda entry: entry.name)
                 if not entry.name.startswith(".") and entry.is_file(follow_symlinks=False)}
+
+
+def table_segments(context: ToolContext, prompt: str, uploaded: str | None = None) -> list[ContextSegment]:
+    """
+    Names and column titles of the chat's CSV files for the model: the one sent along, those named in the
+    question, then the newest. Whoever made the file chose these words, so they are tainted.
+    """
+    from backend.tools.data_query import describe_titles
+
+    def order(item: tuple[str, str]) -> tuple:
+        name, path = item
+        return name != os.path.basename(uploaded or ""), name.lower() not in prompt.lower(), -os.path.getmtime(path)
+
+    try:
+        tables = sorted((item for item in _files(context).items() if item[0].lower().endswith(".csv")), key=order)
+    except (OSError, PolicyDenied, ValueError):  # no chat of this person, or a file that has just gone
+        return []
+    described = [(name, describe_titles(path)) for name, path in tables[:MAX_TABLES]]
+    return [ContextSegment(f"A CSV file in this chat. {titles} The rows are not shown here.", name, tainted=True)
+            for name, titles in described if titles]
 
 
 def _search_documents(context: ToolContext, arguments: dict) -> list[dict]:
