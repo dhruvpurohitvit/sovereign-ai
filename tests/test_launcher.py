@@ -1,6 +1,7 @@
 """The one-command launcher and the endpoints its tray icon and the Android app use."""
 
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -168,3 +169,21 @@ def test_an_unverified_model_is_neither_used_nor_followed_by_other_downloads(mon
     with pytest.raises(SystemExit):
         sovereign.ensure_models("ollama", skip=False, config={})
     assert pulled == ["qwen3:8b"]
+
+
+def test_docker_images_come_by_digest_and_only_when_docker_runs(monkeypatch):
+    pulled, said, state = [], [], {"code": 1}
+    monkeypatch.setattr(sovereign.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sovereign, "quiet", lambda *_, **__: types.SimpleNamespace(returncode=state["code"]))
+    monkeypatch.setattr(sovereign, "run", lambda command: pulled.append(command) or 0)
+    monkeypatch.setattr(sovereign, "interactive", lambda: False)
+    monkeypatch.setattr(sys, "stdin", None)
+    monkeypatch.setattr(sovereign, "say", said.append)
+    for missing in ("not installed", "not running"):
+        with pytest.raises(SystemExit):
+            sovereign.get_docker_images([])
+        assert missing in said[-1] and pulled == []
+        monkeypatch.setattr(sovereign.shutil, "which", lambda name: "docker")
+    state["code"] = 0
+    sovereign.get_docker_images([])
+    assert pulled and all(command[:2] == ["docker", "pull"] and "@sha256:" in command[2] for command in pulled)

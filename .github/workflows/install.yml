@@ -9,6 +9,9 @@ on:
 env:
   SOVEREIGN_ARGS: setup --skip-models --no-internet
 
+permissions:
+  contents: read
+
 jobs:
   windows:
     runs-on: windows-latest

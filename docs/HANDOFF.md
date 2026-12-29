@@ -1,26 +1,29 @@
 # Handoff
 
-State on 2026-12-29. Branches are stacked: each phase starts from the one before. Nothing is merged into `main`.
+State on 2026-12-29. Phases 1 to 5 are stacked branches; `integration` joins phases 4 to 8. Only the chat id fix is in `main`.
 
 | Phase | Branch | State |
 |---|---|---|
-| 0, 0.5, 0.6 | `phase-0-…`, `phase-0.5-…`, `phase-0.6-…` | Ready for review |
-| 1 | `phase-1-clean-room-refactor` | Ready for review |
+| 0 to 1 | `phase-0-...` to `phase-1-clean-room-refactor` | Ready for review |
+| 2, 3 | `phase-2-hardware-aware-models`, `phase-3-concurrent-agents` | Code reviewed, measurements missing |
+| 4, 5 | `phase-4-sandboxed-python`, `phase-5-optional-web-search` | Built |
+| 9 | `phase-9-basic-and-full` | Built on top of all others: [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
+| 4 to 8 joined | `integration` | Built; see [ROADMAP.md](ROADMAP.md) for what is missing in each |
 
-## Phase 1 in short
+## Seen working in the app
 
-- `backend/agent/` replaces `agent.py`; `App.jsx` is split by feature; `router.py` is rewritten.
-- The new code was written from tests and signatures. One writer saw fragments of the old patterns in generated test inputs, and the
-  fixes after the comparison were made next to the old code, so "clean-room" is not perfect.
-- Old and new gave the same result on more than 900,000 generated inputs. The wording of the file-making prompts differs on purpose.
-- About 50 known bugs are kept and marked `# known bug:`.
-- One old security hole was fixed: a chat id could point outside the workspace folder (`tests/test_session_ids.py`).
+Python in the browser, refusal after web text, the tools and backup pages, the Privacy Proof self-test, and "Use tools" with the
+real `qwen3:8b`: six questions about small tables, six right answers. One of the tables held hidden orders for the model. Six questions
+are a first look, not a measurement.
 
-## Evaluation (one pass, `qwen3:8b`)
+## Not done
 
-Retrieval equals the baseline exactly (recall@3 0.775). Tools 30 of 30, expected facts 80%, unanswerable questions refused 9 of 10. It ran before the
-review fixes, which do not touch document search. Times are not reported, because other work ran at the same time.
+- GPU runs with 1 to 20 agents, preset speeds, and the answer evaluation after Phase 3.
+- A restore through the running app, a real web search, a real coding agent, a real offline install.
+- Voice, encryption of the data on the disk.
 
-## Known failing test
+## The owner decides
 
-`test_tier_is_picked_from_gpu_memory` fails on computers with a graphics card. Phase 2 fixes it.
+1. The search provider, and how its helper program is confined.
+2. OpenCode, another agent, or our own loop.
+3. The project licence.

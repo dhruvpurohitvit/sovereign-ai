@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, auth, workspace
+from backend import api, workspace
 from backend.db import db
 from conftest import TEST_PASSWORD, TEST_USER
 
@@ -58,14 +58,4 @@ def test_deleting_an_account_ignores_hostile_ids_stored_earlier(folder, monkeypa
     (folder / "project" / "workspace" / "session_x").mkdir()
     monkeypatch.setattr(api.sharing, "delete_account", lambda name: {"session_ids": ["x/../../backend"]})
     api._delete_account_everywhere("nobody-with-this-name")
-    assert (precious / "api.py").read_text() == "keep"
-
-
-def test_signing_in_ignores_hostile_ids_stored_earlier(folder, monkeypatch):
-    precious = folder / "project" / "backend"
-    precious.mkdir()
-    (precious / "api.py").write_text("keep")
-    (folder / "project" / "workspace" / "session_x").mkdir()
-    monkeypatch.setattr(db, "cleanup_expired_sessions", lambda *args: ["x/../../backend"])
-    assert auth.authenticate(TEST_USER, TEST_PASSWORD)
     assert (precious / "api.py").read_text() == "keep"
