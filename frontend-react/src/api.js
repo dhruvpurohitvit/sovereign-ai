@@ -4,7 +4,7 @@
 // where you may want to point directly at a deployed backend URL.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
-async function request(path, options = {}) {
+export async function request(path, options = {}) {
   // Pull out our custom flag before spreading into fetch — fetch rejects unknown keys
   // in strict environments and will log warnings in others.
   const { _skipAuthEvent, ...fetchOptions } = options;

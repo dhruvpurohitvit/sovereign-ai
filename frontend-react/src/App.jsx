@@ -10,6 +10,7 @@ import ModelHub from "./features/models/ModelHub";
 import Projects from "./features/projects/Projects";
 import SettingsPage from "./features/settings/SettingsPage";
 import Status from "./features/status/Status";
+import WebIndicator from "./features/web/WebIndicator";
 
 const initialChatSettings = { modelId: "auto", temperature: 0, numCtx: 8192, systemPrompt: "" };
 
@@ -211,6 +212,7 @@ export default function App() {
           <button onClick={logout}>Sign out</button>
         </div>
       </nav>
+      <WebIndicator />
 
       {page === "chat" && (
         <ChatView settings={settings} setSettings={setSettings} access={access} refreshAccess={refreshAccess} />

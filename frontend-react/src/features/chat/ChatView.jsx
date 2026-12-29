@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { AccessBar } from "../../Sharing";
 import ErrorNotice from "../../components/ErrorNotice";
 import PrivacyBadge from "../status/PrivacyBadge";
+import WebPanel from "../web/WebPanel";
 import ArtifactList from "./ArtifactList";
 import ChatSidebar from "./ChatSidebar";
 import Composer from "./Composer";
@@ -139,6 +140,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
         <AccessBar access={access} />
         <ErrorNotice error={error} />
         <MessageList messages={messages} busy={busy} activeJob={activeJob} />
+        <WebPanel sessionId={sessionId} onSession={adoptSession} refresh={busy} />
         <Composer
           prompt={prompt}
           setPrompt={setPrompt}
