@@ -47,6 +47,13 @@ def session_id():
     return session_id
 
 
+def missing_tool(name, reason):
+    """Skip an attack that needs `name`, unless SOVEREIGN_ATTACKS says that it must run here."""
+    if name in os.environ.get("SOVEREIGN_ATTACKS", "").split(","):
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 def pytest_runtest_logreport(report):
     """On GitHub, name a failed test on the summary page: the full log needs a sign-in."""
     if report.failed and os.environ.get("GITHUB_ACTIONS"):

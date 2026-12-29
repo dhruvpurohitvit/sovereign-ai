@@ -13,6 +13,7 @@ import pytest
 
 import backend
 from backend.tools import docker_sandbox
+from conftest import missing_tool
 
 HELLO = {
     "python": "print('hello')",
@@ -30,7 +31,7 @@ def ask_docker(*args):
 @pytest.fixture(scope="module")
 def engine():
     if not docker_sandbox.is_docker_available():
-        pytest.skip("Docker is not running")
+        missing_tool("docker", "Docker is not running")
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def attack(engine, monkeypatch):
 
     def run(code, language="python", timeout_seconds=30):
         if ask_docker("image", "inspect", docker_sandbox.image_reference(language)).returncode:
-            pytest.skip(f"image missing: docker pull {docker_sandbox.image_reference(language)}")
+            missing_tool("docker", f"image missing: docker pull {docker_sandbox.image_reference(language)}")
         started = time.monotonic()
         result = docker_sandbox.execute_code(code, language, timeout_seconds)
         result["seconds"], result["kills"] = round(time.monotonic() - started, 2), kills
