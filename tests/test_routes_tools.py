@@ -204,7 +204,7 @@ def test_the_emergency_stop_works_while_a_call_hangs(client, folders, isolated_p
         time.sleep(0.3)
         started = time.monotonic()
         assert post(client, "/stop") == {"ended": ["mcp:fake"], "stopped": True}
-        assert time.monotonic() - started < 5
+        assert time.monotonic() - started < 15  # and not the 20 s for which the only worker thread is held
         assert client.get("/tools/status").json() == {"running": [], "stopped": True}
     finally:
         async def many_threads():

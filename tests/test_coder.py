@@ -39,10 +39,21 @@ def _why_not() -> str:
     return ""
 
 
+def _git_works() -> bool:
+    """Windows Server, which GitHub uses, keeps isolated programs away from the NUL device, and git needs that."""
+    if WHY_NOT:
+        return False
+    program = coder._git_program(Path(os.path.realpath(os.curdir)))
+    with isolation.start(ChildSpec("check", program, ("--version",))) as child:
+        child.communicate(timeout=60)
+    return child.returncode == 0
+
+
 WHY_NOT, PYTHON = _why_not(), _python()
-isolated = pytest.mark.skipif(bool(WHY_NOT) and not WINDOWS, reason=WHY_NOT or "isolation works")
-with_agent = pytest.mark.skipif(bool(WHY_NOT) and not WINDOWS or not PYTHON,
-                                reason=WHY_NOT or "no Python for the agent")
+GIT_WORKS = _git_works()
+isolated = pytest.mark.skipif(bool(WHY_NOT) and not WINDOWS or not GIT_WORKS, reason=WHY_NOT or "git cannot run isolated")
+with_agent = pytest.mark.skipif(bool(WHY_NOT) and not WINDOWS or not GIT_WORKS or not PYTHON,
+                                reason=WHY_NOT or "git cannot run isolated, or there is no Python for the agent")
 
 
 def git(folder, *args, **kwargs):
@@ -125,6 +136,12 @@ def state(repo):
     files = {str(p.relative_to(repo)): p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git" not in p.parts}
     return files, (repo / ".git" / "index").read_bytes(), (repo / ".git" / "HEAD").read_bytes(), \
         git(repo, "rev-parse", "main")
+
+
+@pytest.mark.skipif(GIT_WORKS or bool(WHY_NOT), reason="git can run isolated, or nothing can")
+def test_where_git_cannot_run_isolated_it_says_so(repo, private):
+    with pytest.raises(IsolationError, match="this version of Windows"):
+        coder.Repository(str(repo), private)
 
 
 # ------------------------------------------------------------------ showing

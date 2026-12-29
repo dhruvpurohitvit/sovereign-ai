@@ -127,6 +127,14 @@ def _find_program(name: str, avoid: Path) -> str | None:
     return None
 
 
+def _git_program(avoid: Path) -> str:
+    git = _find_program("git", avoid)
+    if not git:
+        raise CodingError("Git is not installed. Get it from https://git-scm.com")
+    inner = Path(git).parent.parent / "mingw64" / "bin" / "git.exe"  # cmd\git.exe only starts this one
+    return str(inner if inner.is_file() else os.path.realpath(git))
+
+
 # --------------------------------------------------------------- repository
 
 class Repository:
@@ -136,11 +144,7 @@ class Repository:
         self.folder = Path(os.path.realpath(folder))
         self.git_folder = self.folder / ".git"
         self._check()
-        git = _find_program("git", self.folder)
-        if not git:
-            raise CodingError("Git is not installed. Get it from https://git-scm.com")
-        inner = Path(git).parent.parent / "mingw64" / "bin" / "git.exe"  # cmd\git.exe only starts this one
-        self._program = str(inner if inner.is_file() else os.path.realpath(git))
+        self._program = _git_program(self.folder)
         self.branch = f"sovereign-code-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
         self.commits = 0
         self.root = private / "copy"
@@ -182,6 +186,8 @@ class Repository:
             except BaseException:
                 child.kill()
                 raise
+        if child.returncode and b"could not open '/dev/null'" in error:
+            raise IsolationError("Git cannot run isolated on this version of Windows, so the coding agent cannot be used")
         if child.returncode:
             raise CodingError(f"Git could not {args[0]}: {visible(error.decode('utf-8', 'replace').strip())[-300:]}")
         return out
