@@ -17,7 +17,8 @@ A **test** has a right answer and passes or fails. An **evaluation** gives a sco
 
 ## The automatic tests
 
-**Last full run, 29 December 2026, Windows 11: 2,413 passed, 7 skipped, none failed.**
+**Last full run on the developer's laptop, 29 December 2026, Windows 11: 2,412 passed, 7 skipped, none failed.** On top of that,
+18 attack tests passed in real Docker, and 3 passed and 3 were skipped in the browser folder. GitHub's result for each version stands on the pull request.
 
 - **Where:** `tests/`, one file per subject. Each starts with a sentence that says what it checks.
 - **They need no graphics card and no model.** A *fake* model with prepared replies takes its place, so a test gives the same result every time.
@@ -120,7 +121,7 @@ Done on 29 December 2026 on the developer's laptop with `qwen3:8b`, app open and
 - A capture of all network traffic during a coding session, and a real coding agent.
 - The offline installer with the real packages on a computer without internet.
 - The Claude and ChatGPT apps, and games.
-- macOS.
+- Daily use on macOS. Installing and starting passed on GitHub's Mac on 29 December 2026.
 - A professional security audit by people.
 
 ## Adding a test

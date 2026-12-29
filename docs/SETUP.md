@@ -4,7 +4,7 @@
 
 | | Least | Comfortable |
 |---|---|---|
-| Computer | Windows 10/11 or Linux. macOS should work but was not confirmed | Windows 11 |
+| Computer | Windows 10/11 or Linux. On macOS only installing and starting was checked | Windows 11 |
 | Graphics card | None (slow) | NVIDIA with 8 GB or more |
 | Free disk | About 10 GB for programs and one model | 30 GB |
 | Internet | Only for set-up and model downloads | |

@@ -71,7 +71,7 @@ irm https://raw.githubusercontent.com/dhruvpurohitvit/sovereign-ai/main/install.
 curl -fsSL https://raw.githubusercontent.com/dhruvpurohitvit/sovereign-ai/main/install.sh | bash
 ```
 
-Every change is tested on clean Windows and Linux machines. The Mac version has not been confirmed yet.
+Every change is tested on clean Windows and Linux machines. On a clean Mac only installing, starting and stopping was checked.
 
 It goes into the `Sovereign` folder in your home folder. The AI models are not part of the setup: it asks whether to download the ones that suit your computer, or you can choose your own later in the **Model hub**. Afterwards, type `sovereign` in a new terminal to start it. Run the same line again to update; your chats and files stay.
 
