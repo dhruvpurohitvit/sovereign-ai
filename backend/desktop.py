@@ -341,6 +341,8 @@ def _show(context: ToolContext, keys: set[str]) -> dict:
     found = [window for window in _windows() if window.key in keys]
     if not found:
         raise PolicyDenied("This app has no open window.")
+    # Started twice, an app has every button twice. Windows lists the window in front first: use only that copy.
+    found = [window for window in found if window.pid == found[0].pid]
     controls = desktop_windows.read(found)
     with _lock:
         _seen[context.session_id] = [(next(w for w in found if w.pid == one.pid), one) for one in controls]

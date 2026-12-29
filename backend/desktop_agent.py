@@ -191,6 +191,8 @@ def _do(step: dict, ask, registry, context: ToolContext, record: AgentRecord) ->
             chosen = boxes[0] if len(boxes) == 1 else None
         if chosen is None and song:
             break  # a wrong song is worse than none
+        if chosen is None and step["target"].strip().casefold() in _KEYS:
+            chosen = -1  # a key has an exact name, so another button is never what was meant
         if chosen is None:
             chosen = choose(f"The user wants to {step['do']} here: {step['target']}\nReply with the id of that control, or -1 "
                             "when the window does not have it.", _object(id={"enum": [*(one["id"] for one in controls), -1]}),
