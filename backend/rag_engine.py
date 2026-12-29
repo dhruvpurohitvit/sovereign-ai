@@ -44,7 +44,7 @@ def _one_document(owner: str, path: str) -> dict:
     return {"$and": [{"owner": owner}, {"file_path": path}]}
 
 
-def _decode(data: bytes) -> str:
+def decode_text(data: bytes) -> str:
     """UTF-8, or what Windows programs write: UTF-16 with its mark at the start, or single bytes of cp1252."""
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return data.decode("utf-16", "ignore")
@@ -86,7 +86,7 @@ class LocalRAGEngine:
         extension = os.path.splitext(file_path)[1].lower()
         if extension in (".txt", ".md"):
             with open(file_path, "rb") as file:
-                return "\n".join(_decode(file.read()).splitlines()).replace(PAGE_BREAK, "\n")
+                return "\n".join(decode_text(file.read()).splitlines()).replace(PAGE_BREAK, "\n")
         if extension == ".pdf":
             pages = [(page.extract_text() or "").replace(PAGE_BREAK, "\n") for page in PdfReader(file_path).pages]
             # Broken fonts can give half characters, which no database can store.
@@ -231,6 +231,23 @@ def query_rag(query_text: str, owner: str, top_k: int = 3) -> str:
     except FileNotFoundError:
         return ""
     return engine.query_rag(query_text, owner, top_k)
+
+
+def owner_texts(owner: str) -> list[str]:
+    """The whole text of each document of this owner, passages joined again. Raises when it cannot be read."""
+    if not _is_owner(owner):
+        raise ValueError("owner is required")
+    try:
+        collection = get_rag_engine().collection
+    except FileNotFoundError:  # no embedding model: nothing can be searched, but the text may be there
+        if not os.path.isdir(INDEX_FOLDER):
+            return []
+        collection = _open_store(os.path.abspath(INDEX_FOLDER))[1]
+    rows = collection.get(where={"owner": owner}, include=["documents", "metadatas"])
+    documents: dict[str, list[tuple[int, str]]] = {}
+    for text, meta in zip(rows["documents"], rows["metadatas"]):
+        documents.setdefault(meta.get("file_path", ""), []).append((meta.get("chunk_index", 0), text))
+    return ["\n".join(text for _, text in sorted(passages)) for passages in documents.values()]
 
 
 def delete_document(file_path: str, owner: str) -> int:

@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import egress, model_config, ollama_guard, pairing, setup_models
+from backend import egress, model_config, ollama_guard, pairing, routes_web, setup_models
 from backend.gpu_guard import GpuGuard
 from backend.sharing import PRIVACY_TEXT, Sharing, normalise_code
 from backend.auth import (
@@ -81,7 +81,7 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
-    "/privacy",
+    "/privacy", "/web",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
@@ -553,7 +553,7 @@ def privacy_status(request: Request):
             "Sovereign refuses connections to the internet, except while the host downloads a model."
             if info["firewall_on"] else
             "Answers come from models on the host's laptop. The host has turned the outbound firewall off."
-        ),
+        ) + routes_web.privacy_note(),
     }
 
 
@@ -1172,6 +1172,8 @@ def download_file(request: Request, session_id: str, file_name: str):
         raise HTTPException(status_code=403, detail="Invalid artifact location")
     return FileResponse(path=database_file_path, filename=safe_file_name, media_type="application/octet-stream")
 
+
+app.include_router(routes_web.router)
 
 # ----------------------------------------------------------------------------
 # The web app (built with `npm run build` in frontend-react). Served last, so

@@ -61,13 +61,25 @@ class WebSearch:
         self._provider = provider
         self._permissions = permissions
 
+    def check(self, kind: str, text: str, context: ToolContext, private_texts: Iterable[str]) -> str:
+        """Every step before the approval, so that nobody is asked about a text that would be refused. The host."""
+        return self._checked(kind, text, context, private_texts).host
+
+    def _checked(self, kind: str, text: str, context: ToolContext, private_texts: Iterable[str]) -> _Request:
+        request = _Request(self._permissions, kind, text, context)
+        if kind == "search":
+            provider = self._provider
+            parameters = {**dict(provider.fixed), provider.query_parameter: text}
+            request.check(private_texts, text, MAX_QUERY,
+                          lambda: f"https://{provider.host}{provider.path}?{urlencode(parameters)}")
+        else:
+            request.check(private_texts, _decoded(text), broker.MAX_URL, lambda: text)
+        return request
+
     def search(self, query: str, context: ToolContext, private_texts: Iterable[str]) -> list[Result]:
         """Needs `permissions.approve(actor, session, "search", query)` for exactly this query."""
         provider = self._provider
-        request = _Request(self._permissions, "search", query, context)
-        parameters = {**dict(provider.fixed), provider.query_parameter: query}
-        request.clear(private_texts, query, MAX_QUERY,
-                      lambda: f"https://{provider.host}{provider.path}?{urlencode(parameters)}")
+        request = self._checked("search", query, context, private_texts)
         page = request.send()
         try:
             found = json.loads(page["text"])
@@ -79,8 +91,7 @@ class WebSearch:
 
     def fetch(self, url: str, context: ToolContext, private_texts: Iterable[str]) -> ContextSegment:
         """Needs `permissions.approve(actor, session, "fetch", url)` for exactly this URL. Reaches only its host."""
-        request = _Request(self._permissions, "fetch", url, context)
-        request.clear(private_texts, _decoded(url), broker.MAX_URL, lambda: url)
+        request = self._checked("fetch", url, context, private_texts)
         page = request.send()
         try:
             return extract.segment(page["text"], page["type"], request.host)
@@ -94,9 +105,10 @@ class _Request:
     def __init__(self, permissions: Permissions, kind: str, text: str, context: ToolContext):
         self._permissions, self._kind, self._text, self._context = permissions, kind, text, context
         self._url = self.host = ""
+        self._approved = False
 
-    def clear(self, private_texts: Iterable[str], shown: str, limit: int, build_url) -> None:
-        """Every check. Raises PolicyDenied. `shown` is the text to screen."""
+    def check(self, private_texts: Iterable[str], shown: str, limit: int, build_url) -> None:
+        """Everything but the approval. Raises PolicyDenied. `shown` is the text to screen."""
         context = self._context
         decision = policy.feature_allowed(context.profile, Feature.WEB_SEARCH)
         if not decision.allowed:
@@ -111,14 +123,15 @@ class _Request:
             raise self.refuse(decision.reason)
         try:
             url = build_url()
-            host, _ = broker.check_url(url)
+            self._url, self.host = url, broker.check_url(url)[0]
         except broker.Refused as refusal:
             raise self.refuse(str(refusal)) from None
-        if not self._permissions.use(context.actor, context.session_id, self._kind, self._text):
-            raise self.refuse("This exact text has not been approved, or the approval was used or has expired.")
-        self._url, self.host = url, host
 
     def send(self) -> dict:
+        """Uses up the approval, writes the audit entry and asks the broker."""
+        self._approved = self._permissions.use(self._context.actor, self._context.session_id, self._kind, self._text)
+        if not self._approved:
+            raise self.refuse("This exact text has not been approved, or the approval was used or has expired.")
         try:
             self._log("allowed", "Approved by the user.")
         except Exception:  # no entry, no request
@@ -143,8 +156,8 @@ class _Request:
         details = {"session": self._context.session_id}
         if isinstance(self._text, str):
             details["sha256"] = fingerprint(self._text)
-        audit.record(event, actor=self._context.actor, outcome=outcome, target=self.host, reason=reason,
-                     details=details)
+        audit.record(event, actor=self._context.actor, outcome=outcome, target=self.host if self._approved else "",
+                     reason=reason, details=details)
 
 
 def _decoded(url: str) -> str:

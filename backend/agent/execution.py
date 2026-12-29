@@ -1,10 +1,14 @@
 """Running generated code in the sandbox, correcting it, and wording the result."""
 
 from backend.agent.state import AgentState
+from backend.contracts import ToolContext
+from backend.db import db
 from backend.logger import get_logger
 from backend.model_config import model_for
 from backend.model_manager import model_manager
 from backend.tools.docker_sandbox import execute_code
+from backend.tools.registry import audit_refusal
+from backend.websearch import chat as web_chat
 
 log = get_logger("agent.execution")
 
@@ -37,7 +41,8 @@ class Execution:
         """Run code only if the user asked for it, there is some, and this user may run code."""
         allowed = (state.get("config") or {}).get("allow_code", True)
         has_code = bool((state.get("generated_code") or "").strip())
-        return "execute" if allowed and has_code and self.is_execution_request(state["prompt"]) else "skip"
+        wanted = allowed and has_code and self.is_execution_request(state["prompt"])
+        return "execute" if wanted and not web_chat.has_web(state.get("session_id", "")) else "skip"
 
     def sandbox_node(self, state: AgentState):
         code = state["generated_code"]
@@ -72,8 +77,14 @@ class Execution:
         return "failed" if state.get("error_count", 0) >= MAX_CORRECTIONS else "retry"
 
     def no_execution_node(self, state: AgentState):
+        output, prompt, session_id = state["generated_code"], state.get("prompt", ""), state.get("session_id", "")
+        wanted = self.is_execution_request(prompt) or self.detect_artifact_intent(prompt)
+        if wanted and web_chat.has_web(session_id):
+            audit_refusal(ToolContext(db.get_session_owner(session_id) or "", session_id), "run code or create a file",
+                          "web content in the chat")
+            output = f"{output}\n\n{web_chat.NOTE}"
         return {
-            "final_output": state["generated_code"],
+            "final_output": output,
             "tool_result": {"success": True, "stdout": "", "stderr": "", "execution_required": False},
         }
 

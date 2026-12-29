@@ -8,10 +8,12 @@ import re
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from backend.agent.state import AgentState
+from backend.context import build_messages
 from backend.db import db
 from backend.logger import get_logger
 from backend.model_manager import model_manager
 from backend.rag_engine import query_rag
+from backend.websearch import chat as web_chat
 
 log = get_logger("agent.generation")
 
@@ -174,6 +176,9 @@ class Generation:
         )
         messages = [SystemMessage(content=self._system_text(state, wants_code)),
                     *self._history_messages(state["session_id"])]
+        web = web_chat.segments(state["session_id"])
+        if web:  # as data in a message of its own, never in the system message
+            messages.append(HumanMessage(content=build_messages("", web, [], "")[1]["content"]))
 
         if self.is_image_file(file_path):
             try:
