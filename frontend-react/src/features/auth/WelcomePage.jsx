@@ -10,7 +10,7 @@ export default function WelcomePage({ onContinue, onSignup, onJoin }) {
         <div className="welcome-copy">
           <p className="eyebrow">LOCAL / PRIVATE / AIR-GAPPED</p>
           <h1>Sovereign AI Workbench</h1>
-          <p>Local, private, air-gapped AI for sensitive work.</p>
+          <p>Local, private AI for sensitive work.</p>
           <button className="primary welcome-action" onClick={onContinue}>
             Sign in to continue <span aria-hidden="true">→</span>
           </button>

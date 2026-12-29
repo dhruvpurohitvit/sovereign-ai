@@ -21,7 +21,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from backend import audit, policy
+from backend import audit, policy, store
 from backend.contracts import Feature, PolicyDenied, Profile
 from backend.db import DEFAULT_DB_PATH
 
@@ -125,7 +125,9 @@ class Permissions:
     def _is_owner(self, username: str) -> bool:
         # Not Sharing.is_owner: that one creates a missing member, and makes the first one it is asked about the owner.
         try:
-            with closing(sqlite3.connect(f"{self._main.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as main:
+            path = str(self._main)
+            with closing(store.connect(path) if store.in_postgres(path) else sqlite3.connect(
+                    f"{self._main.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as main:
                 row = main.execute("SELECT role, disabled FROM members WHERE username = ?", (username,)).fetchone()
         except sqlite3.Error:
             return False

@@ -8,7 +8,7 @@ import react from "@vitejs/plugin-react";
 const backend = { target: "http://127.0.0.1:8000", changeOrigin: false, secure: false };
 const apiPaths = [
   "/api", "/auth", "/users", "/chat", "/jobs", "/pair", "/sessions", "/models",
-  "/projects", "/history", "/artifacts", "/download", "/sentry", "/system", "/web",
+  "/projects", "/history", "/artifacts", "/download", "/sentry", "/system", "/web", "/tools", "/admin", "/privacy", "/me", "/table-examples",
   "^/sandbox/", // not /sandbox.html, which Vite serves itself
 ];
 
