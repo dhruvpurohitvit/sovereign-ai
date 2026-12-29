@@ -211,6 +211,16 @@ export const api = {
       _skipAuthEvent: true,
     }),
   access: () => request("/me/access"),
+  // Python in the browser: the server only keeps whether this user is blocked, and why
+  sandboxState: () => request("/sandbox/state"),
+  reportSandboxBreach: (reason) =>
+    request("/sandbox/violations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    }),
+  allowSandbox: () => request("/sandbox/allow", { method: "POST" }),
+
   consent: () => request("/me/consent", { method: "POST" }),
   deleteMe: () => request("/me", { method: "DELETE" }),
 

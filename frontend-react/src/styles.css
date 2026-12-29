@@ -149,3 +149,10 @@ footer { max-width: 1440px; margin: 18px auto 0; color: #60786b; font-size: 11px
 .privacy-strip .status-dot { border-left: 0; padding-left: 0; margin-top: 0; }
 .think-toggle { white-space: nowrap; min-height: 32px; flex: 0 0 auto; }
 .think-toggle input[type=checkbox] { width: 14px; height: 14px; padding: 0; flex: 0 0 auto; }
+
+/* Code in answers, and Python run in the browser */
+.code-block { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; white-space: normal; }
+.code-block .row-actions { margin-top: 10px; }
+.code-block small { flex: 1 1 220px; }
+.code-block button:disabled { cursor: default; }
+.code-output { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); max-height: 320px; overflow: auto; }

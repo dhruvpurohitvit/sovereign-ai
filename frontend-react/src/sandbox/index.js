@@ -15,7 +15,7 @@ const MAX_MEMORY = 512 * MIB; // Python's WebAssembly memory
 const MAX_DETAIL = 300;
 
 // These stop the run and block later ones until the user approves again.
-const BREACHES = new Set(["timeout", "memory", "output", "violation", "malformed"]);
+export const BREACHES = new Set(["timeout", "memory", "output", "violation", "malformed"]);
 
 let running = false;
 let tripped = "";
