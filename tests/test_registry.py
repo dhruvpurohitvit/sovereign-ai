@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import sqlite3
 import sys
 import types
 from datetime import datetime, timedelta, timezone
@@ -17,6 +16,7 @@ if importlib.util.find_spec("backend.audit") is None:  # written on another bran
     fake.record = lambda event, **fields: {}
     sys.modules["backend.audit"] = backend.audit = fake
 
+from backend import store  # noqa: E402
 from backend.contracts import (  # noqa: E402
     AuditUnavailable, Capability, PolicyDenied, Profile, SchemaInvalid, ToolContext, ToolSpec,
 )
@@ -218,7 +218,7 @@ def test_grants_do_not_override_the_policy(tools):
 def test_unreadable_grants_refuse_the_call(tools, tmp_path):
     add(tools)
     allow(tools)
-    connection = sqlite3.connect(tmp_path / "grants.db")
+    connection = store.connect(str(tmp_path / "grants.db"))
     connection.execute("DROP TABLE tool_grants")
     connection.commit()
     connection.close()

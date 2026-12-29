@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from backend import store as database
 from backend.db import DEFAULT_DB_PATH, MIGRATIONS, PROJECT_ROOT, DatabaseManager, db
 from backend.jobs import JobQueue
 from backend.sharing import Sharing
@@ -69,6 +70,9 @@ OLD_FILE = zlib.decompress(base64.b85decode(
     'I9*OU_xI<`0r2ks|4rZv000000000004@^W7@jI8z5fb0@BaV)07ffAf&'))
 
 
+sqlite_only = pytest.mark.skipif(database.postgres is not None, reason="about the SQLite file")
+
+
 @pytest.fixture
 def store(tmp_path):
     return DatabaseManager(str(tmp_path / "test.db"))
@@ -82,8 +86,8 @@ def old_file(tmp_path):
 
 
 def sql(store, statement, *values):
-    with closing(sqlite3.connect(store.db_path)) as connection, connection:
-        return connection.execute(statement, values).fetchall()
+    with closing(database.connect(store.db_path, rows=False)) as connection, connection:
+        return [tuple(row) for row in connection.execute(statement, values)]
 
 
 def count(store, table):
@@ -317,6 +321,7 @@ def test_deleting_an_account_removes_its_rows_and_nobody_elses(store):
 
 # ----------------------------------------------------------------- old databases
 
+@sqlite_only
 def test_a_database_from_the_first_version_opens_with_everything_in_it(old_file):
     tables = ("users", "members", "invites", "server_settings", "sessions", "messages", "artifacts", "auth_sessions",
               "network_logs", "projects", "jobs")
@@ -340,6 +345,7 @@ def test_a_database_from_the_first_version_opens_with_everything_in_it(old_file)
     assert store.get_session_history("chat-a")[-1]["id"] == 4
 
 
+@sqlite_only
 def test_a_database_from_before_accounts_gets_the_missing_columns(tmp_path):
     file = str(tmp_path / "september.db")
     with closing(sqlite3.connect(file)) as connection, connection:
@@ -373,6 +379,7 @@ def test_a_database_from_before_accounts_gets_the_missing_columns(tmp_path):
 
 # ------------------------------------------------------ schema and connections
 
+@sqlite_only
 def test_the_file_uses_a_write_ahead_log_and_knows_its_version(store, old_file):
     for manager in (store, DatabaseManager(old_file)):
         assert sql(manager, "PRAGMA journal_mode") == [("wal",)]
@@ -388,12 +395,15 @@ def test_a_message_or_file_cannot_belong_to_a_chat_that_does_not_exist(store):
 
 
 def test_a_newer_database_is_refused_and_left_alone(store):
-    sql(store, "PRAGMA user_version = 999")
+    with closing(database.connect(store.db_path)) as connection, connection:
+        database.set_version(connection, 999)
     with pytest.raises(RuntimeError, match="newer version"):
         DatabaseManager(store.db_path)
-    assert sql(store, "PRAGMA user_version") == [(999,)]
+    with closing(database.connect(store.db_path)) as connection:
+        assert database.get_version(connection) == 999
 
 
+@sqlite_only
 def test_a_migration_that_fails_leaves_the_file_as_it_was(old_file, monkeypatch):
     def broken(connection):
         connection.execute("CREATE TABLE half_done (id)")
@@ -420,6 +430,7 @@ def test_an_expiry_date_without_a_time_zone_is_refused(store):  # the first vers
     assert store.get_auth_session("a" * 64) is None
 
 
+@sqlite_only
 def test_deleted_text_is_overwritten(store):
     store.save_message("chat", "user", "very-secret-sentence " * 500)
     sql(store, "UPDATE sessions SET user_id = 'anna', created_at = ?", OLD_TIME)
@@ -489,6 +500,7 @@ def test_two_processes_write_at_once(tmp_path):
     assert sorted(saved) == sorted(f"{name}-{index}" for name in ("one", "two") for index in range(20))
 
 
+@sqlite_only
 def test_two_processes_open_an_old_database_at_once(old_file):
     code = "import sys; sys.stdin.readline(); from backend.db import db; db.save_message('chat-a', 'user', 'x')"
     children = [subprocess.Popen([sys.executable, "-c", code], cwd=PROJECT_ROOT, stdin=subprocess.PIPE,

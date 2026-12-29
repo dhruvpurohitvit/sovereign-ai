@@ -7,7 +7,11 @@ os.environ.setdefault("SOVEREIGN_DB_PATH", os.path.join(tempfile.mkdtemp(prefix=
 
 os.environ.setdefault("SOVEREIGN_WARM_UP", "0")  # no Ollama in tests
 
+if "SOVEREIGN_DATABASE_URL" in os.environ:  # the same tests on PostgreSQL, one schema for each database file
+    os.environ["SOVEREIGN_TEST_SCHEMAS"] = "1"
+
 import pytest  # noqa: E402
+
 
 from backend.auth import hash_password  # noqa: E402
 from backend.db import DEFAULT_DB_PATH, db  # noqa: E402

@@ -14,6 +14,7 @@ if "backend.audit" not in sys.modules and importlib.util.find_spec("backend.audi
     fake.record = lambda event, **fields: {}
     sys.modules["backend.audit"] = backend.audit = fake
 
+from backend import store  # noqa: E402
 from backend.contracts import AuditUnavailable, PolicyDenied, Profile  # noqa: E402
 from backend.websearch import approval  # noqa: E402
 from backend.websearch.approval import APPROVAL_SECONDS, MAX_SWITCH_SECONDS, Permissions  # noqa: E402
@@ -50,7 +51,7 @@ def permissions(main_db, log, clock):
 
 
 def execute(path, statement):
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path) if path.name == "websearch.db" else store.connect(str(path))
     with connection:
         connection.execute(statement)
     connection.close()
@@ -129,7 +130,7 @@ def test_a_changed_row_counts_as_off(permissions, main_db, change):
     assert not permissions.status(PERSONAL)["on"]
 
 
-@pytest.mark.parametrize("name", ["app.db", "websearch.db"])
+@pytest.mark.parametrize("name", ["websearch.db"] if store.postgres else ["app.db", "websearch.db"])
 def test_an_unreadable_database_counts_as_off(permissions, main_db, name):
     permissions.turn_on("owner", PERSONAL, 600)
     permissions.approve("mia", "s1", "search", QUERY)

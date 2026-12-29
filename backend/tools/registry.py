@@ -25,9 +25,9 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from referencing import Registry as SchemaReferences
 
-from backend import audit, policy
+from backend import audit, policy, store
 from backend.contracts import Capability, PolicyDenied, SchemaInvalid, ToolContext, ToolResult, ToolSpec
-from backend.db import DEFAULT_DB_PATH
+from backend.store import DEFAULT_DB_PATH
 
 _MAX_ERROR = 200  # characters; errors go back to a model with a small context
 
@@ -93,6 +93,20 @@ def _refuse_unsafe_schema(schema: Any) -> None:
         todo.extend((child, depth + 1) for child in node)
 
 
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS tool_grants (
+            actor TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            capability TEXT NOT NULL,
+            granted_by TEXT NOT NULL,
+            granted_at REAL NOT NULL,
+            expires_at REAL,
+            PRIMARY KEY (actor, tool, capability)
+        )"""
+    )
+
+
 class Registry:
     """Safe to use from several threads."""
 
@@ -101,17 +115,7 @@ class Registry:
         self._tools: dict[str, ToolSpec] = {}
         self._lock = threading.Lock()
         with closing(self._connect()) as connection, connection:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS tool_grants (
-                    actor TEXT NOT NULL,
-                    tool TEXT NOT NULL,
-                    capability TEXT NOT NULL,
-                    granted_by TEXT NOT NULL,
-                    granted_at REAL NOT NULL,
-                    expires_at REAL,
-                    PRIMARY KEY (actor, tool, capability)
-                )"""
-            )
+            create_tables(connection)
 
     # ------------------------------------------------------------ tools
 
@@ -166,8 +170,9 @@ class Registry:
         })
         with closing(self._connect()) as connection, connection:
             connection.execute(
-                "INSERT OR REPLACE INTO tool_grants (actor, tool, capability, granted_by, granted_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO tool_grants (actor, tool, capability, granted_by, granted_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (actor, tool, capability) DO UPDATE SET "
+                "granted_by = excluded.granted_by, granted_at = excluded.granted_at, expires_at = excluded.expires_at",
                 (actor, tool, capability.value, granted_by, _now(), expires_at.timestamp() if expires_at else None),
             )
 
@@ -176,7 +181,7 @@ class Registry:
         value = Capability(capability).value if capability is not None else None
         with closing(self._connect()) as connection, connection:
             connection.execute(
-                "DELETE FROM tool_grants WHERE actor = ? AND tool = ? AND (? IS NULL OR capability = ?)",
+                "DELETE FROM tool_grants WHERE actor = ? AND tool = ? AND (CAST(? AS TEXT) IS NULL OR capability = ?)",
                 (actor, tool, value, value),
             )
         # After the delete, unlike everywhere else: a broken audit log must not keep a grant alive.
@@ -237,7 +242,7 @@ class Registry:
         return ToolResult(ok=True, value=value, tainted=spec.output_tainted)
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self._db_path, timeout=10)
+        return store.connect(self._db_path, timeout=10)
 
 
 def _now() -> float:

@@ -7,6 +7,7 @@ State on 2026-12-29. Phases 1 to 5 are stacked branches; `integration` joins pha
 | 0 to 1 | `phase-0-...` to `phase-1-clean-room-refactor` | Ready for review |
 | 2, 3 | `phase-2-hardware-aware-models`, `phase-3-concurrent-agents` | Code reviewed, measurements missing |
 | 4, 5 | `phase-4-sandboxed-python`, `phase-5-optional-web-search` | Built |
+| 9 | `phase-9-basic-and-full` | Built on top of all others: [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
 | 4 to 8 joined | `integration` | Built; see [ROADMAP.md](ROADMAP.md) for what is missing in each |
 
 ## Seen working in the app
@@ -18,7 +19,6 @@ are a first look, not a measurement.
 ## Not done
 
 - GPU runs with 1 to 20 agents, preset speeds, and the answer evaluation after Phase 3.
-- Phase 9, Basic and Full set-up with PostgreSQL: planned in [BASIC_AND_FULL.md](BASIC_AND_FULL.md).
 - A restore through the running app, a real web search, a real coding agent, a real offline install.
 - Voice, encryption of the data on the disk.
 

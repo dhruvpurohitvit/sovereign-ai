@@ -11,7 +11,7 @@ These documents explain all of it. Each starts in plain words and then gives the
 | know what keeps data private, and what does not | [SECURITY.md](SECURITY.md) |
 | know how it was tested, and the results | [TESTING.md](TESTING.md) |
 | change the code | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| see the next step: Basic and Full set-up, Docker and PostgreSQL | [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
+| choose between SQLite and PostgreSQL, browser and Docker | [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
 
 Working papers for developers: [ROADMAP.md](ROADMAP.md) (phases, measurements, decisions), [THREAT_MODEL.md](THREAT_MODEL.md)
 (every known risk), [CODING_AGENT.md](CODING_AGENT.md), [CONTRACTS.md](CONTRACTS.md) and [HANDOFF.md](HANDOFF.md).

@@ -16,7 +16,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 6 | Local coding agent | Our side is built and tested with a stand-in agent. OpenCode does not fit the rules as it is: [CODING_AGENT.md](CODING_AGENT.md). No packet capture |
 | 7 | Voice and desktop | Tools page, MCP servers, emergency stop, and desktop control on Windows: one switch, allowed apps only, asks before risky or all actions, and a separate Chrome with an empty profile. **No voice** |
 | 8 | Organisation readiness | Audit log, roles, retention, encrypted backup and the Privacy Proof page are built. The offline bundle was tried with stand-in packages only |
-| 9 | Basic and Full set-up: Docker and PostgreSQL by button | Planned, nothing built: [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
+| 9 | Basic and Full set-up: Docker and PostgreSQL by button | Built: the Set-up page moves the data to PostgreSQL and back, opens Docker and downloads only the chosen languages. Opening a closed Docker was tested only with a stand-in: [BASIC_AND_FULL.md](BASIC_AND_FULL.md) |
 
 "Built" means that the code and its tests exist. The acceptance criteria below decide when a phase is done. Phases 4 to 8 come
 together on the branch `integration`. The documents for readers start at [README.md](README.md).
@@ -203,7 +203,7 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 | 6 | Project licence | None today, so nobody else may legally reuse the code. Teammates wrote part of it | **Decide after the rewrite**, with your teammates' written agreement if any of their code remains |
 | 7 | Model licences | `qwen2.5:3b` and `qwen2.5-coder:3b` (suggestions in the Model hub) and `qwen2.5vl:3b` (small tier fallback) carry the Qwen Research licence. Ollama labels the last one Apache, its publisher does not | **Use only Apache or MIT models as defaults** |
 | 8 | Questions to a database in plain words, as Vanna AI does | Install Vanna, use its community copy, or extend our own "Tables" agent | **Extend our own.** Vanna was archived on 29 March 2026 and has a critical flaw on record that lets a prompt run code (CVE-2024-5826). Our agent already turns questions into read-only SQL. What Vanna adds is a memory of approved example questions and column descriptions, which can be added to it |
-| 9 | SQLite or PostgreSQL for the app's own data | Stay, switch, or support both | Decided by the owner on 29 December 2026: **both.** SQLite stays the default, PostgreSQL becomes an option with Docker in Phase 9 |
+| 9 | SQLite or PostgreSQL for the app's own data | Stay, switch, or support both | Decided by the owner on 29 December 2026: **both.** SQLite stays the default, PostgreSQL is an option since Phase 9 |
 
 ## Risks already visible
 

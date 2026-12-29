@@ -164,7 +164,16 @@ moved aside, not deleted.
 3. *You see* each attempt with *passed*, *FAILED* or *not tested here*, and why. "Passed" means the attempt was stopped.
 4. **Download the report** gives you a page to show others. It also lists the known gaps.
 
-## 16. Settings
+## 16. Choose the database and where code runs
+
+Only the owner sees the page **Set-up**.
+
+- **PostgreSQL**: press the switch, type its password or paste a link, press **Connect**. *You see* how many rows were copied. The same switch goes back to SQLite.
+- **Docker**: press the switch, then the languages you want. *You see* **Ready** when a language is downloaded.
+
+All steps: [BASIC_AND_FULL.md](BASIC_AND_FULL.md).
+
+## 17. Settings
 
 **Settings** has your profile, the look (light or dark), chat defaults and **Change password**. Changing the password signs out all your other devices.
 

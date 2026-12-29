@@ -130,7 +130,10 @@ An honest list matters more than a long one of features.
 10. The coding agent can find out whether a certain file exists on the computer, not what is in it.
 11. The one-line installer runs downloaded scripts without checking their fingerprint. The offline bundle checks its files but is not signed.
 12. Older chats, started more than 30 days ago, are deleted at sign-in, although the page speaks of "for ever". The owner has to decide.
-13. Whoever controls the computer's administrator account controls everything.
+13. With PostgreSQL, deleted text can stay in its journal until it is overwritten, and its administrator can read the chats.
+14. After a change of database the old copy stays until the owner deletes it. The page says so.
+15. Docker Desktop is opened, not confined: the program itself has normal internet access. The code inside its boxes has none.
+16. Whoever controls the computer's administrator account controls everything.
 
 ## Check it yourself
 

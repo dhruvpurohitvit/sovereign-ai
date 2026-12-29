@@ -359,6 +359,15 @@ def open_browser(command: list[str]) -> None:
         subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def open_docker(command: list[str]) -> None:
+    """Docker Desktop, after the owner chose it on the Set-up page. It is the user's own program and has network access."""
+    _record("docker.open", "Docker", "the owner has chosen Docker for running code")
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("SOVEREIGN_")}
+    with starting_child():
+        subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+
+
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     with starting_child():
         return subprocess.run(command, **kwargs)

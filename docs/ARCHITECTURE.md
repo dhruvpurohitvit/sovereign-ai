@@ -33,6 +33,8 @@ Why a queue: the graphics card can work on one answer at a time. Why events: a p
 | `sovereign.py` | Installs, starts, stops, tray icon. Uses only the standard library, because nothing is installed yet |
 | `backend/api.py` | Web addresses for accounts, chat, files, devices |
 | `backend/routes_*.py` | Addresses for tools, sandbox, web, proof, and data and backup |
+| `backend/store.py`, `move.py` | The door to SQLite or PostgreSQL, and the move between them |
+| `backend/code_runner.py`, `routes_setup.py` | Docker or browser, languages, the Set-up page |
 | `backend/jobs.py` | The queue: order, cancel, events, recovery after a crash |
 | `backend/agent/` | The normal chat: search, pick a model, answer, run code, correct, save |
 | `backend/agents.py`, `chat_agents.py` | "Use tools": one step at a time, each checked |
@@ -52,7 +54,7 @@ Why a queue: the graphics card can work on one answer at a time. Why events: a p
 
 | Data | Place |
 |---|---|
-| Accounts, chats, jobs, grants, allowed apps | `storage/app_state.db` (SQLite) |
+| Accounts, chats, jobs, grants, allowed apps | `storage/app_state.db` (SQLite), or PostgreSQL when the owner chose it |
 | State of web search | `storage/websearch.db` |
 | Security events | `storage/audit.jsonl`, with `audit.head` as its end marker |
 | Uploaded and made files | `workspace/`, one folder per chat |
@@ -130,4 +132,4 @@ The list of web addresses is in the [README](../README.md#api). With `SOVEREIGN_
 | Names of buttons | Screenshots and coordinates | Faster, and it knows what it presses |
 | A second Chrome with an empty profile | The user's own Chrome | No sign-ins to misuse, and it cannot press "Allow" in Sovereign |
 | Python in the browser | Docker for everyone | Nothing to install |
-| SQLite | A database server | Nothing to install or guard. A server is planned as an option |
+| SQLite | A database server | Nothing to install or guard. PostgreSQL is an option |

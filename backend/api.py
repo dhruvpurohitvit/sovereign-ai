@@ -53,6 +53,7 @@ from backend.network_sentry import check_airgap_status
 from backend.routes_proof import router as proof_router
 from backend.routes_sandbox import router as sandbox_router
 from backend.routes_tools import router as tools_router
+from backend.routes_setup import router as setup_router
 from backend.routes_store import router as store_router
 from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
@@ -262,6 +263,7 @@ app.add_middleware(
 app.include_router(tools_router)
 app.include_router(store_router)
 app.include_router(proof_router)
+app.include_router(setup_router)
 
 
 class LoginRequest(BaseModel):

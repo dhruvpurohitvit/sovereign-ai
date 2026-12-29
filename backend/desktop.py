@@ -22,7 +22,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
-from backend import audit, desktop_browser, egress, isolation, policy
+from backend import audit, desktop_browser, egress, isolation, policy, store
 from backend.contracts import Capability, Feature, PolicyDenied, Profile, ToolContext, ToolSpec
 from backend.db import DEFAULT_DB_PATH
 from backend.websearch import chat as web_chat
@@ -82,12 +82,16 @@ _using: set[str] = set()  # chats with a desktop agent at work
 
 
 def _connect() -> closing[sqlite3.Connection]:
-    return closing(sqlite3.connect(DEFAULT_DB_PATH, timeout=30, isolation_level=None))
+    return closing(store.connect(DEFAULT_DB_PATH, each_saved=True))
+
+
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute("CREATE TABLE IF NOT EXISTS desktop_programs (key TEXT PRIMARY KEY, program TEXT NOT NULL, "
+                       "risky_only INTEGER NOT NULL DEFAULT 0)")
 
 
 with _connect() as _connection:
-    _connection.execute("CREATE TABLE IF NOT EXISTS desktop_programs (key TEXT PRIMARY KEY, program TEXT NOT NULL, "
-                        "risky_only INTEGER NOT NULL DEFAULT 0)")
+    create_tables(_connection)
 
 
 def refusal(profile: Profile) -> str:
@@ -166,7 +170,8 @@ def allow(key: str, risky_only: bool | None = None, *, actor: str) -> None:
     audit.record("desktop.allow", actor=actor, outcome="allowed", target=_name(program),
                  details={"asks": "risky actions only" if risky_only else "every action"})
     with _connect() as connection:
-        connection.execute("INSERT OR REPLACE INTO desktop_programs VALUES (?, ?, ?)", (key, program, risky_only))
+        connection.execute("INSERT INTO desktop_programs VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET "
+                           "program = excluded.program, risky_only = excluded.risky_only", (key, program, risky_only))
 
 
 def forbid(key: str, *, actor: str) -> None:

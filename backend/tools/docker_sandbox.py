@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from backend import egress, isolation
+from backend import code_runner, egress, isolation
 from backend.contracts import AuditUnavailable
 from backend.logger import get_logger
 
@@ -232,12 +232,18 @@ def execute_code(
         )
     if isolation.stopped():
         return result(False, "", "The emergency stop is on, so no program is started.")
+    if refused := code_runner.refusal(language):
+        return result(False, "", refused)
     if not is_docker_available():
-        return result(
-            False, "", "Docker is not available. Please install Docker Desktop and make sure it is running."
-        )
+        problem = "Docker is not available. Please install Docker Desktop and make sure it is running."
+        if code_runner.settings()["start_docker"]:
+            problem = code_runner.open_docker()
+        if problem:
+            return result(False, "", problem)
 
     name = f"sovereign-sandbox-{uuid.uuid4().hex}"
+    if not code_runner.record_run(name, language):
+        return result(False, "", "The audit log cannot be written, so the code was not run.")
     try:
         with tempfile.TemporaryDirectory(prefix="sovereign_sandbox_", ignore_cleanup_errors=True) as private:
             # Other users of this computer cannot enter `private`. The container's user must be able to read `source`.
@@ -256,7 +262,8 @@ def execute_code(
     if returncode == 125 and "No such image" in stderr:
         stderr = (
             "The sandbox image is not on this computer yet. "
-            f"The host can fetch it once with: docker pull {image_reference(language)}"
+            "The owner can download it on the Set-up page, or with: "
+            f"docker pull {image_reference(language)}"
         )
 
     if isolation.stopped():

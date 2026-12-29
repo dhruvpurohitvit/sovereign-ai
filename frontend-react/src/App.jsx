@@ -15,6 +15,7 @@ import WebIndicator from "./features/web/WebIndicator";
 import ProofPage from "./features/proof/ProofPage";
 import StopBar from "./features/tools/StopBar";
 import ToolsPage from "./features/tools/ToolsPage";
+import SetupPage from "./features/setup/SetupPage";
 
 const initialChatSettings = { modelId: "auto", temperature: 0, numCtx: 8192, systemPrompt: "" };
 
@@ -31,7 +32,7 @@ const navItemsFor = (role) => [
   ...(role === "owner" ? [["models", "Model hub"]] : []),
   ["projects", "Projects"],
   ["devices", "Phone & devices"],
-  ...(role === "owner" ? [["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"], ["proof", "Proof"]] : []),
+  ...(role === "owner" ? [["setup", "Set-up"], ["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"], ["proof", "Proof"]] : []),
   ...(role === "guest" ? [] : [["status", "System status"]]),
   ["settings", "Settings"],
 ];
@@ -230,6 +231,7 @@ export default function App() {
       )}
       {page === "models" && role !== "guest" && <ModelHub />}
       {page === "host" && role === "owner" && <HostPage />}
+      {page === "setup" && role === "owner" && <SetupPage />}
       {page === "tools" && role === "owner" && <ToolsPage />}
       {page === "data" && role === "owner" && <DataPage />}
       {page === "proof" && role === "owner" && <ProofPage />}
