@@ -69,7 +69,8 @@ def turn_on(change: SwitchOn, user: Owner):
     except PolicyDenied as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
     except AuditUnavailable as error:
-        raise HTTPException(status_code=503, detail="The audit log cannot be written, so web search stays off.") from error
+        raise HTTPException(
+            status_code=503, detail="The audit log cannot be written, so web search stays off.") from error
     return web_status(user)
 
 

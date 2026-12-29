@@ -268,7 +268,8 @@ def test_a_query_is_compared_with_all_documents_of_this_user(clients, on, docume
 
 def test_a_document_added_after_the_proposal_counts(clients, on, documents, internet):
     session_id = new_chat(clients.mia)
-    path = f"/web/proposals/{propose(clients.mia, session_id, 'treated for a rare kidney disease').json()['id']}/approve"
+    proposal = propose(clients.mia, session_id, "treated for a rare kidney disease").json()
+    path = f"/web/proposals/{proposal['id']}/approve"
     documents["webmia"] = [SECRET]
     assert clients.mia.post(path).status_code == 403
     assert internet.launched == []

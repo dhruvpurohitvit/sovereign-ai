@@ -21,7 +21,9 @@ function Results({ entries, canAsk, onOpen }) {
               <code>{result.url}</code>
               <p>{result.text.length > 600 ? `${result.text.slice(0, 600)}…` : result.text}</p>
               {entry.kind === "search" && canAsk && (
-                <button type="button" className="text-button" onClick={() => onOpen(result.url)}>Read this page…</button>
+                <button type="button" className="text-button" onClick={() => onOpen(result.url)}>
+                  Read this page…
+                </button>
               )}
             </article>
           ))}
