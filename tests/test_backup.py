@@ -185,7 +185,8 @@ def test_the_same_letters_from_another_keyboard_open_it(home, tmp_path):
     assert backup.unpack(tmp_path / "b", "Gru\u0308\u00dfe aus Ko\u0308ln").is_dir()
 
 
-@pytest.mark.parametrize("place", [0, 11, 28, HEADER.size, HEADER.size + PIECE + 3, HEADER.size + 2 * (PIECE + TAG) - 1, -1])
+@pytest.mark.parametrize("place", [0, 11, 28, HEADER.size,
+                                   HEADER.size + PIECE + 3, HEADER.size + 2 * (PIECE + TAG) - 1, -1])
 def test_one_flipped_byte(saved, place):
     data = bytearray(saved.read_bytes())
     data[place] ^= 1

@@ -18,6 +18,7 @@ import pytest
 from backend.db import DEFAULT_DB_PATH, MIGRATIONS, PROJECT_ROOT, DatabaseManager, db
 from backend.jobs import JobQueue
 from backend.sharing import Sharing
+from backend.tools.registry import Registry
 
 FUTURE = "2999-01-01T00:00:00+00:00"
 OLD_TIME = "2020-01-01T00:00:00"
@@ -296,6 +297,7 @@ def test_projects(store):
 
 def test_deleting_an_account_removes_its_rows_and_nobody_elses(store):
     sharing, queue = Sharing(store.db_path), JobQueue(store.db_path, handler=None)
+    Registry(store.db_path)
     for name in ("anna", "ben"):
         store.create_user(name, name, "", "hash")
         sharing.set_role(name, "guest")
@@ -304,9 +306,10 @@ def test_deleting_an_account_removes_its_rows_and_nobody_elses(store):
         store.register_artifact(f"chat-{name}", "f", "/f", "csv")
         store.create_auth_session(name * 10, name, FUTURE)
         queue.submit(name, f"chat-{name}", "text", {})
+        sql(store, "INSERT INTO tool_grants VALUES (?, 'read_file', 'read', 'anna', 0, NULL)", name)
 
     assert sharing.delete_account("ben") == {"session_ids": ["chat-ben"]}
-    for table in ("users", "members", "sessions", "messages", "artifacts", "auth_sessions", "jobs"):
+    for table in ("users", "members", "sessions", "messages", "artifacts", "auth_sessions", "jobs", "tool_grants"):
         assert count(store, table) == 1, table
     assert store.get_session_history("chat-anna") and not store.user_exists("ben")
     assert store.get_auth_session("ben" * 10) is None

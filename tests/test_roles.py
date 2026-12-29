@@ -60,6 +60,14 @@ ROUTES = {
     "POST /models/pull": "models.download",
     "GET /system/gpu": "system.read",
     "GET /sentry/status": "system.read",
+    "GET /admin/store/retention": "retention.manage",
+    "PATCH /admin/store/retention": "retention.manage",
+    "POST /admin/store/retention/purge": "retention.manage",
+    "GET /admin/store/audit": "audit.read",
+    "GET /admin/store/backups": "backup.create",
+    "POST /admin/store/backups": "backup.create",
+    "GET /admin/store/backups/{name}": "backup.create",
+    "POST /admin/store/backups/{name}/unpack": "backup.restore",
     "GET /admin/overview": "host.read",
     "PATCH /admin/settings": "settings.manage",
     "GET /admin/invites": "invites.manage",
@@ -76,7 +84,9 @@ NEEDS_A_ROLE = {route: action for route, action in ROUTES.items() if action not 
 def test_every_route_is_in_the_table():
     # The web app's own pages and FastAPI's documentation are not part of the API.
     pages = {"/", "/{path:path}", "/assets", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-    found = {f"{method} {route.path}" for route in api.app.routes if route.path not in pages
+    routes = [route for entry in api.app.routes  # newer versions of FastAPI keep an included router as one entry
+              for route in getattr(getattr(entry, "original_router", None), "routes", [entry])]
+    found = {f"{method} {route.path}" for route in routes if route.path not in pages
              for method in route.methods - {"HEAD"}}
     assert found == set(ROUTES)
     assert set(NEEDS_A_ROLE.values()) <= ACTIONS
@@ -97,7 +107,7 @@ def test_present_roles_keep_exactly_what_they_can_do_today(role):
 def test_an_auditor_reads_the_log_and_the_settings_and_nothing_of_others():
     assert ROLES["auditor"] == {"account.use", "account.delete", "audit.read", "settings.read"}
     assert {route for route, action in NEEDS_A_ROLE.items() if role_allows("auditor", action)} == {
-        route for route, action in NEEDS_A_ROLE.items() if action.startswith("account.")}
+        route for route, action in NEEDS_A_ROLE.items() if action.startswith("account.")} | {"GET /admin/store/audit"}
 
 
 def test_only_the_owner_controls_the_host():

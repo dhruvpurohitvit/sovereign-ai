@@ -35,7 +35,7 @@ import sqlite3
 import struct
 import sys
 import unicodedata
-from contextlib import closing, nullcontext, suppress
+from contextlib import closing, contextmanager, nullcontext, suppress
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import BinaryIO, Iterator
@@ -46,6 +46,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from backend import audit, workspace
 from backend.db import MIGRATIONS, db
 from backend.retention import TABLES_FILE
+
+if sys.platform == "win32":
+    import msvcrt
 
 MAGIC = b"SOVBAK1\n"
 HEADER = struct.Struct(">8sBBB16s7s")  # magic, scrypt log2(n), r, p, salt, nonce prefix
@@ -430,6 +433,23 @@ def restore(path: str | Path, passphrase: str, *, actor: str = "owner") -> Path:
 def server_lock() -> Path:
     """The server holds this file while it runs (backend/routes_store.py)."""
     return _data_folder() / "server.lock"
+
+
+@contextmanager
+def server_running() -> Iterator[None]:
+    """
+    Hold server_lock() without waiting for it. A second server on the same data still starts, as it always could;
+    then the first one holds the lock.
+    """
+    file = os.open(server_lock(), os.O_RDWR | os.O_CREAT, 0o600)
+    held = audit._try_lock(file)
+    try:
+        yield
+    finally:
+        if held and sys.platform == "win32":  # on Linux closing the file is enough
+            os.lseek(file, 0, os.SEEK_SET)
+            msvcrt.locking(file, msvcrt.LK_UNLCK, 1)
+        os.close(file)
 
 
 def _stamp() -> str:

@@ -50,6 +50,7 @@ from backend.jobs import JobQueue, default_workers
 from backend.logger import log
 from backend.model_manager import model_manager
 from backend.network_sentry import check_airgap_status
+from backend.routes_store import router as store_router
 from backend.workspace import WORKSPACE_DIR, session_folder, valid_session_id
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -248,6 +249,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-HF-Token"],
 )
+
+
+app.include_router(store_router)
 
 
 class LoginRequest(BaseModel):
