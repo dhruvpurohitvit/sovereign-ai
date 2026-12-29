@@ -17,7 +17,7 @@ A **test** has a right answer and passes or fails. An **evaluation** gives a sco
 
 ## The automatic tests
 
-**Last full run, 29 December 2026, Windows 11: 2,412 passed, 7 skipped, none failed.**
+**Last full run, 29 December 2026, Windows 11: 2,413 passed, 7 skipped, none failed.**
 
 - **Where:** `tests/`, one file per subject. Each starts with a sentence that says what it checks.
 - **They need no graphics card and no model.** A *fake* model with prepared replies takes its place, so a test gives the same result every time.

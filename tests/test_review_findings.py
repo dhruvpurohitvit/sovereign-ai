@@ -1,6 +1,8 @@
 """One test for each fault that the reviewers of 29 December 2026 found."""
 
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -208,3 +210,9 @@ def test_what_the_user_saw_is_checked_again(monkeypatch, kind, saw, now, text, w
         with pytest.raises(desktop_windows.Gone):
             desktop_windows._operate(control, text)
         assert done == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_desktop_control_works_when_another_thread_loaded_comtypes_first():
+    code = "import comtypes; from backend import desktop_windows as d; assert d._in_thread(d._client)"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)

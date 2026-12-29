@@ -79,6 +79,8 @@ def _client():
             sys.coinit_flags = 0  # read by comtypes when it is imported: no message loop needed in this thread
             import comtypes.client
 
+            # The import does this for the thread that imports it first, which may be another one.
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
             comtypes.client.GetModule("UIAutomationCore.dll")
             from comtypes.gen import UIAutomationClient as names
 
