@@ -55,6 +55,7 @@ httpx
 huggingface-hub>=1.0  # close_session, used when the download window closes
 psutil
 jsonschema
+cryptography
 
 
 # ==========================================================

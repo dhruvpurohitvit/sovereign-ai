@@ -6,6 +6,7 @@ import SignupPage from "./features/auth/SignupPage";
 import WelcomePage from "./features/auth/WelcomePage";
 import ChatView from "./features/chat/ChatView";
 import DevicesPage from "./features/devices/DevicesPage";
+import DataPage from "./features/privacy/DataPage";
 import ModelHub from "./features/models/ModelHub";
 import Projects from "./features/projects/Projects";
 import SettingsPage from "./features/settings/SettingsPage";
@@ -29,7 +30,7 @@ const navItemsFor = (role) => [
   ...(role === "owner" ? [["models", "Model hub"]] : []),
   ["projects", "Projects"],
   ["devices", "Phone & devices"],
-  ...(role === "owner" ? [["host", "Host"], ["tools", "Tools"]] : []),
+  ...(role === "owner" ? [["host", "Host"], ["tools", "Tools"], ["data", "Data & backup"]] : []),
   ...(role === "guest" ? [] : [["status", "System status"]]),
   ["settings", "Settings"],
 ];
@@ -223,6 +224,7 @@ export default function App() {
       {page === "models" && role !== "guest" && <ModelHub />}
       {page === "host" && role === "owner" && <HostPage />}
       {page === "tools" && role === "owner" && <ToolsPage />}
+      {page === "data" && role === "owner" && <DataPage />}
       {page === "projects" && <Projects />}
       {page === "status" && role !== "guest" && <Status />}
       {page === "devices" && <DevicesPage />}
