@@ -24,7 +24,7 @@ from backend.tools.registry import Registry
 from backend.websearch import broker, chat, flow, private, service, settings
 from backend.websearch.approval import Permissions
 from backend.workspace import session_folder
-from conftest import TEST_PASSWORD, TEST_USER
+from conftest import TEST_PASSWORD
 from test_agent_generation import agent, model, sandbox, search  # noqa: F401 (fixtures)
 from test_websearch_broker import HTML, certificate, ok, redirect, server  # noqa: F401 (fixtures)
 
@@ -49,7 +49,6 @@ runpy.run_path(path)["main"](
 
 @pytest.fixture(scope="module", autouse=True)
 def people():
-    api.sharing.member(TEST_USER)  # the first account becomes the owner here, before there is another owner
     for name, role in (("webowner", "owner"), ("webmia", "member"), ("webgus", "guest")):
         if not db.user_exists(name):
             db.create_user(name, name, f"{name}@example.com", hash_password(TEST_PASSWORD))

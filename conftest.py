@@ -10,13 +10,16 @@ os.environ.setdefault("SOVEREIGN_WARM_UP", "0")  # no Ollama in tests
 import pytest  # noqa: E402
 
 from backend.auth import hash_password  # noqa: E402
-from backend.db import db  # noqa: E402
+from backend.db import DEFAULT_DB_PATH, db  # noqa: E402
+from backend.sharing import Sharing  # noqa: E402
 
 TEST_USER = "tester"
 TEST_PASSWORD = "test-password-123"
 
 if not db.user_exists(TEST_USER):
     db.create_user(TEST_USER, "Test User", "tester@example.com", hash_password(TEST_PASSWORD))
+    # The owner from the start, also when a test file that runs earlier adds an owner of its own.
+    Sharing(DEFAULT_DB_PATH).member(TEST_USER)
 
 
 @pytest.fixture(autouse=True)
