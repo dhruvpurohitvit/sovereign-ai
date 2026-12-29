@@ -57,7 +57,9 @@ Later: double-click `Start Sovereign.bat` (or run `./start.sh`). An icon near th
 
 ## Choose the profile
 
-*Confidential* is the default and needs nothing. For app control, tool servers or web search, choose *Personal* before starting:
+*Confidential* is the default and needs nothing. For voice, app control, tool servers or web search, press the button **Confidential** at the top right of the app and choose *Personal*. Only the owner can do it, and only on the computer Sovereign runs on. It lasts until Sovereign is closed. A click on **Personal** goes back at once.
+
+To start in *Personal* every time without the button:
 
 ```powershell
 $env:SOVEREIGN_PROFILE = "personal"; python sovereign.py

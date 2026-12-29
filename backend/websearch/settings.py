@@ -1,7 +1,8 @@
 """
 Whether web search exists on this computer, and which service answers it. Read from the environment on every use.
 
-    SOVEREIGN_PROFILE=personal     anything else, or nothing, is Confidential, where web search does not exist
+    SOVEREIGN_PROFILE=personal     anything else, or nothing, is Confidential, where web search does not exist. The
+                                   owner's button in the app comes before it, until Sovereign is closed
     SOVEREIGN_WEB_SEARCH=1         a decision of its own, because the broker is not confined by the operating system
                                    yet: see threat 3 in docs/THREAT_MODEL.md
     SOVEREIGN_SEARCH_PROVIDER      the fields of `Provider` as JSON. No service has been chosen, so there is no default.
@@ -19,8 +20,17 @@ from backend.websearch import broker
 from backend.websearch.service import Provider
 
 
+_chosen: Profile | None = None  # only in memory: after a restart the environment decides again
+
+
+def choose_profile(chosen: Profile | None) -> None:
+    """The owner's button. Only the route that checks who presses it may call this."""
+    global _chosen
+    _chosen = chosen
+
+
 def profile() -> Profile:
-    return policy.parse_profile(os.getenv("SOVEREIGN_PROFILE"))
+    return _chosen or policy.parse_profile(os.getenv("SOVEREIGN_PROFILE"))
 
 
 def enabled() -> bool:

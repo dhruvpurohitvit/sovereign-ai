@@ -199,3 +199,11 @@ footer { max-width: 1440px; margin: 18px auto 0; color: #60786b; font-size: 11px
   .nav-links { order: 3; flex: 1 0 100%; min-width: 0; }
 }
 @media (min-width: 801px) { .nav-links { flex-wrap: wrap; } }
+.user-menu .mode-button { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 5px 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 99px; }
+.mode-button.personal { border-color: var(--orange); }
+.mode-button.personal .voice-dot { background: var(--orange); border-color: var(--orange); }
+.mode-dialog { white-space: normal; font-size: 15px; }
+.user-menu .mode-dialog button { font-size: 14px; }
+.user-menu .mode-dialog .primary { color: var(--accent-ink); background: var(--accent); }
+.user-menu .mode-dialog .secondary { color: var(--ink); }
+.brand-mark { flex: none; }
