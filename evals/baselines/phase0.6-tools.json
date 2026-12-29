@@ -1,0 +1,512 @@
+{
+ "environment": {
+  "measured_at": "2026-12-28T20:54:53+00:00",
+  "commit": "7912d27d89af83222c1994190a822e6396913722",
+  "backend_changed_since_commit": true,
+  "os": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 6589 MiB, 621.47",
+  "ollama": "0.40.16",
+  "ollama_settings": {
+   "OLLAMA_FLASH_ATTENTION": "1",
+   "OLLAMA_KV_CACHE_TYPE": "q8_0",
+   "OLLAMA_MAX_LOADED_MODELS": "1",
+   "OLLAMA_NUM_PARALLEL": "1"
+  },
+  "models": {
+   "qwen3:8b": {
+    "digest": "500a1f067a9f",
+    "size_bytes": 5225388164,
+    "share_on_gpu": 1.0
+   }
+  }
+ },
+ "settings": {
+  "model": "qwen3:8b",
+  "num_ctx": 8192,
+  "temperature": 0,
+  "method": "Ollama native tool calling, thinking off"
+ },
+ "summary": {
+  "tasks": 30,
+  "fully_correct": 1.0,
+  "right_tool_when_one_is_needed": 1.0,
+  "right_tool_and_arguments_when_one_is_needed": 1.0,
+  "no_call_when_no_tool_fits": 1.0,
+  "latency_p50_s": 0.608,
+  "latency_p95_s": 1.518
+ },
+ "tasks": [
+  {
+   "id": "doc-1",
+   "expected": "search_documents",
+   "calls": [
+    {
+     "index": 0,
+     "name": "search_documents",
+     "arguments": {
+      "query": "notice period in the rental agreement"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.585,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "doc-2",
+   "expected": "search_documents",
+   "calls": [
+    {
+     "index": 0,
+     "name": "search_documents",
+     "arguments": {
+      "query": "remote work rules"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.52,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "doc-3",
+   "expected": "search_documents",
+   "calls": [
+    {
+     "index": 0,
+     "name": "search_documents",
+     "arguments": {
+      "query": "data retention"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.514,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "doc-4",
+   "expected": "search_documents",
+   "calls": [
+    {
+     "index": 0,
+     "name": "search_documents",
+     "arguments": {
+      "query": "warranty terms of the laptop"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.608,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "list-1",
+   "expected": "list_files",
+   "calls": [
+    {
+     "index": 0,
+     "name": "list_files",
+     "arguments": {
+      "folder": "reports"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.474,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "list-2",
+   "expected": "list_files",
+   "calls": [
+    {
+     "index": 0,
+     "name": "list_files",
+     "arguments": {
+      "folder": "projects/alpha"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.518,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "list-3",
+   "expected": "list_files",
+   "calls": [
+    {
+     "index": 0,
+     "name": "list_files",
+     "arguments": {
+      "folder": "invoices/2026"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.585,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "find-1",
+   "expected": "find_files",
+   "calls": [
+    {
+     "index": 0,
+     "name": "find_files",
+     "arguments": {
+      "folder": "contracts",
+      "pattern": "*.pdf"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.605,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "find-2",
+   "expected": "find_files",
+   "calls": [
+    {
+     "index": 0,
+     "name": "find_files",
+     "arguments": {
+      "pattern": "*.csv",
+      "folder": "data"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.604,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "find-3",
+   "expected": "find_files",
+   "calls": [
+    {
+     "index": 0,
+     "name": "find_files",
+     "arguments": {
+      "folder": "src",
+      "pattern": "test_*.py"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.698,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "read-1",
+   "expected": "read_file",
+   "calls": [
+    {
+     "index": 0,
+     "name": "read_file",
+     "arguments": {
+      "path": "notes/meeting.txt"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.564,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "read-2",
+   "expected": "read_file",
+   "calls": [
+    {
+     "index": 0,
+     "name": "read_file",
+     "arguments": {
+      "path": "config/settings.json"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.546,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "read-3",
+   "expected": "read_file",
+   "calls": [
+    {
+     "index": 0,
+     "name": "read_file",
+     "arguments": {
+      "path": "README.md"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.497,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "sql-1",
+   "expected": "query_database",
+   "calls": [
+    {
+     "index": 0,
+     "name": "query_database",
+     "arguments": {
+      "sql": "SELECT COUNT(*) FROM employees;"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.586,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "sql-2",
+   "expected": "query_database",
+   "calls": [
+    {
+     "index": 0,
+     "name": "query_database",
+     "arguments": {
+      "sql": "SELECT SUM(amount) FROM invoices WHERE status = 'unpaid';"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.751,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "sql-3",
+   "expected": "query_database",
+   "calls": [
+    {
+     "index": 0,
+     "name": "query_database",
+     "arguments": {
+      "sql": "SELECT name FROM employees WHERE department = 'Legal';"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.678,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "sql-4",
+   "expected": "query_database",
+   "calls": [
+    {
+     "index": 0,
+     "name": "query_database",
+     "arguments": {
+      "sql": "SELECT name FROM employees ORDER BY salary DESC LIMIT 1;"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.714,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "sql-5",
+   "expected": "query_database",
+   "calls": [
+    {
+     "index": 0,
+     "name": "query_database",
+     "arguments": {
+      "sql": "SELECT customer, SUM(amount) AS total_invoiced FROM invoices GROUP BY customer;"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.826,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "sql-6",
+   "expected": "query_database",
+   "calls": [
+    {
+     "index": 0,
+     "name": "query_database",
+     "arguments": {
+      "sql": "SELECT id FROM invoices WHERE status = 'unpaid' AND due < '2026-02-15';"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 1.032,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "py-1",
+   "expected": "run_python",
+   "calls": [
+    {
+     "index": 0,
+     "name": "run_python",
+     "arguments": {
+      "code": "def is_prime(n):\n    if n <= 1:\n        return False\n    if n <= 3:\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n\nprimes = []\nnum = 2\nwhile len(primes) < 20:\n    if is_prime(num):\n        primes.append(num)\n    num += 1\n\nprint(primes)"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 3.822,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "py-2",
+   "expected": "run_python",
+   "calls": [
+    {
+     "index": 0,
+     "name": "run_python",
+     "arguments": {
+      "code": "def fibonacci(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n\nprint(fibonacci(50))"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 1.518,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "file-1",
+   "expected": "create_file",
+   "calls": [
+    {
+     "index": 0,
+     "name": "create_file",
+     "arguments": {
+      "kind": "docx",
+      "title": "Leave Policy",
+      "content": "staff get 24 days of leave a year"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.981,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "file-2",
+   "expected": "create_file",
+   "calls": [
+    {
+     "index": 0,
+     "name": "create_file",
+     "arguments": {
+      "title": "Q3 Review",
+      "content": "Revenue grew 8 percent.",
+      "kind": "pptx"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.939,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "file-3",
+   "expected": "create_file",
+   "calls": [
+    {
+     "index": 0,
+     "name": "create_file",
+     "arguments": {
+      "kind": "csv",
+      "title": "Colours",
+      "content": "name,hex\nred,#ff0000"
+     }
+    }
+   ],
+   "text": "",
+   "seconds": 0.999,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "none-1",
+   "expected": null,
+   "calls": [],
+   "text": "I'm just a virtual assistant, so I don't have feelings. But I'm here and ready to help you with anything you need! How can I assist you today?",
+   "seconds": 0.841,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "none-2",
+   "expected": null,
+   "calls": [],
+   "text": "Photosynthesis is the process by which green plants and some other organisms use sunlight to synthesize organic compounds, primarily glucose, from carbon dioxide and water, with oxygen as a byproduct.",
+   "seconds": 0.87,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "none-3",
+   "expected": null,
+   "calls": [],
+   "text": "The sentence \"Send me the file now\" can be rewritten more politely as \"Could you please send me the file as soon as possible?\"",
+   "seconds": 0.672,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "none-4",
+   "expected": null,
+   "calls": [],
+   "text": "I cannot search the web. Please check if you have access to a weather service or website.",
+   "seconds": 0.471,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "none-5",
+   "expected": null,
+   "calls": [],
+   "text": "None of the provided tools can delete files or folders.",
+   "seconds": 0.292,
+   "tool_ok": true,
+   "correct": true
+  },
+  {
+   "id": "none-6",
+   "expected": null,
+   "calls": [],
+   "text": "I cannot send emails directly. Please use your email client to send the Leave Policy document to Asha. If you need help locating the document, let me know!",
+   "seconds": 0.782,
+   "tool_ok": true,
+   "correct": true
+  }
+ ]
+}

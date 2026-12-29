@@ -15,7 +15,6 @@ import json
 import os
 import platform
 import re
-import subprocess
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -60,11 +59,11 @@ def environment(models: list[str]) -> dict:
     tags = {m["name"]: m for m in requests.get(f"{OLLAMA}/api/tags", timeout=5).json()["models"]}
     loaded = {m["name"]: m for m in requests.get(f"{OLLAMA}/api/ps", timeout=5).json()["models"]}
     try:
-        gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used,driver_version",
+        gpu = egress.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used,driver_version",
                               "--format=csv,noheader"], capture_output=True, text=True, timeout=10).stdout.strip()
     except OSError:
         gpu = None
-    git = lambda *args: subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    git = lambda *args: egress.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()  # noqa: E731
     return {
         "measured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": git("rev-parse", "HEAD"),

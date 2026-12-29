@@ -45,6 +45,8 @@ def test_qr_code_is_svg():
 )
 def test_tier_is_picked_from_gpu_memory(vram, tier, monkeypatch):
     monkeypatch.delenv("SOVEREIGN_TIER", raising=False)
+    # None means "ask the hardware", so the hardware has to be the same on every computer: one without a GPU.
+    monkeypatch.setattr(model_config.hardware, "detect", lambda: model_config.hardware.Hardware())
     assert model_config.select_tier(vram_gb=vram).name == tier
 
 

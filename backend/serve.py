@@ -44,7 +44,7 @@ def main() -> None:
             print(f"  Phone    : http://{ip}:{args.port}  (same Wi-Fi)")
         print("  Pair     : open 'Phone & devices' on this PC and scan the QR code with your phone")
     print()
-    uvicorn.run("backend.api:app", host=host, port=args.port, log_level="info")
+    uvicorn.run("backend.api:app", host=host, port=args.port, log_level="info", loop="asyncio")  # not uvloop: see egress.py
 
 
 if __name__ == "__main__":
