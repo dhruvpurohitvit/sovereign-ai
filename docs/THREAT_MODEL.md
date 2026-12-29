@@ -125,17 +125,22 @@ in its answer. The list of tool steps under an answer comes from the server.
 
 ### 4b. Desktop control (Phase 7)
 
-Off in Confidential, only on Windows, only for the owner, and only with a grant for each tool (`backend/desktop.py`, tested).
+Off until the owner turns the switch on, which is nothing but the grants for the three tools. Off in Confidential, only on Windows, only for the owner (`backend/desktop.py`, tested).
 
-- **Text in a window gives orders:** the steps and the typed text are made from the user's words before any window is read. The model
-  then only picks which control is meant. Every press and text waits for a click that shows program, window, control and text.
+- **Text in a window gives orders:** the steps and the typed text are made from the user's words before any window is read; the plan
+  is only told how many buttons and text boxes there are. The model then only picks which control is meant.
+- **What is asked:** every press and text waits for a click that shows program, window, control and text. For an app where the owner chose
+  "risky actions only", a short list in code (search, play, tabs, digits in Calculator) is done without a question. Everything else is asked.
+- **Wi-Fi, Bluetooth, VPN, firewall, shutting down:** controls with such English names are refused in every app, and Windows Settings can never be
+  allowed. It is a list of words, so a control with another name or language is only stopped by the question.
+- **Apps that run what is typed** (Claude, ChatGPT, Codex, Docker Desktop) are asked about every time.
 - **The agent approves itself:** browsers, where Sovereign is shown, can never be allowed. Nor can terminals, script hosts and system
   tools. This is a list of names, so a renamed or unknown program of that kind gets through if the owner allows it.
 - **Something changes while the question waits:** stop, grant, app, web text and the control itself are checked again after the click.
 - **Passwords:** the content of a password box is never read, and nothing is typed there. A password shown as plain text is read.
 - **The wrong window:** no mouse or keyboard is imitated. Controls of another process inside the window, such as a web page, are left out.
 
-**What remains:** an allowed app has its own network access, files and "Open" window; Sovereign's firewall does not cover it. An app
+**What remains:** an allowed app that is closed is opened when the user names it, and it is not confined. It has its own network access, files and "Open" window; Sovereign's firewall does not cover it. An app
 names its own buttons, so a hostile one can mislead the person who clicks "Allow". An action already sent to an app cannot be recalled by the stop.
 
 ### 5. Tool poisoning (Phases 3, 6 and 7)

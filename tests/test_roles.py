@@ -88,6 +88,7 @@ ROUTES = {
     "POST /tools/desktop/allow": "tools.manage",
     "POST /tools/desktop/forbid": "tools.manage",
     "POST /tools/desktop/decide": "tools.manage",
+    "POST /tools/desktop/switch": "tools.manage",
     "POST /tools/grants": "tools.manage",
     "POST /tools/grants/revoke": "tools.manage",
     "POST /tools/servers": "tools.manage",

@@ -125,8 +125,13 @@ def resume(name: str = Depends(owner)):
 
 # --------------------------------------------------------- desktop control
 
-class Program(BaseModel):
-    program: str
+class DesktopApp(BaseModel):
+    key: str
+    risky_only: bool | None = None  # None: only risky actions are asked, where that is possible
+
+
+class Switch(BaseModel):
+    on: bool
 
 
 class Decision(BaseModel):
@@ -135,24 +140,35 @@ class Decision(BaseModel):
 
 
 @router.get("/desktop")
-def desktop_overview():
+def desktop_overview(name: str = Depends(owner)):
     refused = desktop.refusal(settings.profile())
-    return {"reason": refused, "allowed": desktop.allowed(), "open": [] if refused else desktop.open_programs()}
+    return {"reason": refused, "on": not refused and desktop.is_on(name),
+            "allowed": [vars(app) for app in desktop.allowed()], "open": [] if refused else desktop.open_programs()}
+
+
+@router.post("/desktop/switch")
+def desktop_switch(body: Switch, name: str = Depends(owner)):
+    with _errors():
+        refused = desktop.refusal(settings.profile())
+        if body.on and refused:
+            raise PolicyDenied(refused)
+        desktop.switch(body.on, current_registry(), actor=name)
+    return {"on": body.on}
 
 
 @router.post("/desktop/allow")
-def desktop_allow(body: Program, name: str = Depends(owner)):
+def desktop_allow(body: DesktopApp, name: str = Depends(owner)):
     with _errors():
         if refused := desktop.refusal(settings.profile()):
             raise PolicyDenied(refused)
-        desktop.allow(body.program, actor=name)
+        desktop.allow(body.key, body.risky_only, actor=name)
     return {"allowed": True}
 
 
 @router.post("/desktop/forbid")
-def desktop_forbid(body: Program, name: str = Depends(owner)):
+def desktop_forbid(body: DesktopApp, name: str = Depends(owner)):
     with _errors():
-        desktop.forbid(body.program, actor=name)
+        desktop.forbid(body.key, actor=name)
     return {"allowed": False}
 
 

@@ -47,6 +47,7 @@ EXCEPTIONS = {
     "tool.grant": "Tool permission granted",
     "mcp.approve": "Outside tool server or tool approved",
     "sandbox.allow": "Python in the browser allowed again after a stop",
+    "desktop.open": "App opened for desktop control",
     "child.allow_again": "Emergency stop taken back",
 }
 

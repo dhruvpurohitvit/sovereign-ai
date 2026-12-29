@@ -332,6 +332,16 @@ def starting_child():
         _local.starting_child = False
 
 
+def open_app(key: str) -> None:
+    """
+    Open an app of the user as a click in the Start menu would. backend/desktop.py calls this for apps the owner has
+    allowed. It is not a child of ours that we could confine: the app has the network access it always has.
+    """
+    _record("desktop.open", key, "an app the owner has allowed was opened")
+    with starting_child():
+        os.startfile(key if os.path.isabs(key) else f"shell:AppsFolder\\{key}")
+
+
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     with starting_child():
         return subprocess.run(command, **kwargs)

@@ -165,6 +165,9 @@ footer { max-width: 1440px; margin: 18px auto 0; color: #60786b; font-size: 11px
 .stop-bar span { flex: 1; overflow-wrap: anywhere; }
 .stop-bar .secondary { color: #ffd9cd; }
 .stop-bar .notice { flex-basis: 100%; margin: 0; }
+.big-switch { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 10px 24px 10px 14px; margin: 12px 0; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-light); color: inherit; font-size: 18px; font-weight: 700; }
+.big-switch .knob { width: 52px; height: 28px; border-radius: 999px; background: radial-gradient(circle at 14px 14px, #fff 10px, transparent 11px) #55645d; }
+.big-switch.on .knob { background: radial-gradient(circle at 38px 14px, #fff 10px, transparent 11px) #4f9a3c; }
 .stop-button { background: #c93a20; color: #fff; border-radius: 7px; min-height: 44px; padding: 10px 18px; font-weight: 700; }
 .tool-card { display: grid; gap: 10px; padding: 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-light); font-size: 13px; }
 .tool-head, .tool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }

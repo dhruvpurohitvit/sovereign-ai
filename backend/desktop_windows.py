@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -24,7 +25,6 @@ MAX_WINDOWS = 5
 MAX_NAME = 200
 MAX_TEXT = 1000
 ANSWER_MS = 3000  # a program that hangs must not hang the server
-_TIMEOUT = -2146233083  # UIA_E_TIMEOUT
 KINDS = {50000: "button", 50002: "check box", 50003: "combo box", 50004: "text box", 50005: "link", 50007: "list item",
          50011: "menu item", 50013: "radio button", 50019: "tab", 50020: "text", 50024: "tree item", 50030: "document",
          50031: "split button"}
@@ -40,6 +40,12 @@ class Window:
     pid: int
     program: str  # full path
     title: str
+    store_id: str = ""  # of an app from the Store, whose path changes with every update
+
+    @property
+    def key(self) -> str:
+        """What the owner allows, and what opens the app."""
+        return self.store_id or self.program
 
 
 @dataclass(frozen=True)
@@ -128,18 +134,42 @@ def windows() -> list[Window]:
                 program = psutil.Process(pid).exe()
         except psutil.Error:
             continue
-        result.append(Window(handle, pid, program, title.value))
+        result.append(Window(handle, pid, program, title.value, _store_id(pid)))
     return result
+
+
+def _store_id(pid: int) -> str:
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.GetApplicationUserModelId.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+    process = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return ""
+    try:
+        size = wintypes.UINT(256)
+        text = ctypes.create_unicode_buffer(256)
+        return text.value if kernel.GetApplicationUserModelId(process, ctypes.byref(size), text) == 0 else ""
+    finally:
+        kernel.CloseHandle(process)
 
 
 # ---------------------------------------------------------------- controls
 
 def read(of: list[Window]) -> list[Control]:
     """The controls of these windows. What stands in a password box is never read."""
-    return _in_thread(_read, of)
+    import comtypes
+
+    try:
+        return _in_thread(_read, of)
+    except comtypes.COMError:  # a busy or changing window: once more
+        time.sleep(0.5)
+        return _in_thread(_read, of)
 
 
 def _read(of: list[Window]) -> list[Control]:
+    import comtypes
+
     client, names = _client()
     cache = client.CreateCacheRequest()
     press = (names.UIA_IsInvokePatternAvailablePropertyId, names.UIA_IsTogglePatternAvailablePropertyId,
@@ -162,14 +192,17 @@ def _read(of: list[Window]) -> list[Control]:
             secret = bool(element.CachedIsPassword)
             value = bool(element.GetCachedPropertyValue(names.UIA_IsValuePatternAvailablePropertyId))
             enabled = bool(element.CachedIsEnabled)
-            text = "(a password box)" if secret else \
-                str(element.GetCurrentPropertyValue(names.UIA_ValueValuePropertyId) or "")[:MAX_TEXT] if value else ""
+            try:
+                text = "(a password box)" if secret else \
+                    str(element.GetCurrentPropertyValue(names.UIA_ValueValuePropertyId) or "")[:MAX_TEXT] if value else ""
+            except comtypes.COMError:
+                continue  # it is gone: the window was still changing
             name = (element.CachedName or "")[:MAX_NAME]
             controls.append(Control(
                 kind, name, "" if text == name else text, window.title,
-                # A link opens another program, usually the browser.
-                enabled and kind != "link" and any(element.GetCachedPropertyValue(number) for number in press),
-                enabled and value and not secret
+                # A link opens another program, usually the browser. Text that can be pressed is nearly always a display.
+                enabled and kind not in ("link", "text") and any(element.GetCachedPropertyValue(number) for number in press),
+                enabled and value and not secret and kind in ("text box", "document", "combo box")
                 and not element.GetCachedPropertyValue(names.UIA_ValueIsReadOnlyPropertyId),
                 window.pid, element))
             if len(controls) == MAX_CONTROLS:
@@ -216,8 +249,6 @@ def _operate(control: Control, text: str | None) -> bool:
             found.Collapse() if found.CurrentExpandCollapseState else found.Expand()
         else:
             raise Gone
-    except comtypes.COMError as error:
-        if error.hresult == _TIMEOUT:
-            return False
-        raise
+    except comtypes.COMError:
+        return False
     return True

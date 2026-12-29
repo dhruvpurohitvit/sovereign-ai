@@ -11,15 +11,16 @@ model about which control is meant, and that is why the user is asked before eac
 from __future__ import annotations
 
 import json
+import re
+import time
 from concurrent.futures import CancelledError
-from pathlib import PureWindowsPath
 
 from backend import agents, desktop
 from backend.agents import AgentResult
 from backend.contracts import AgentRecord, ContextSegment, InferenceRequest, SchemaInvalid, ToolContext
 from backend.tools.registry import validate
 
-MAX_STEPS = 6
+MAX_STEPS = 12
 _TOO_LONG = "The window has too much text for the model."
 
 
@@ -29,16 +30,29 @@ def _object(**properties) -> dict:
 
 def _plan_schema(apps: list[str]) -> dict:
     return _object(steps={"type": "array", "minItems": 1, "maxItems": MAX_STEPS, "items": _object(
-        do={"enum": ["read", "press", "type"]}, app={"enum": apps}, target={"type": "string", "maxLength": 300},
+        do={"enum": ["open", "read", "press", "type"]}, app={"enum": apps}, target={"type": "string", "maxLength": 300},
         text={"type": "string", "maxLength": 5000})})
 
 
 _PLAN = (
     "Split the user's request about apps on their computer into steps, in order. A step is one of these:\n"
-    '"press": press one button or other control. target names it.\n'
+    '"press": press one button or other control once. target is what a person calls it, such as Save, 7 or Plus. '
+    'To play something that was searched for, target is Play and its name.\n'
     '"type": replace the text of one box. target names the box, text is exactly what the user wants in it.\n'
-    '"read": answer a question from what the window shows. target is the question.\n'
+    '"open": open an app. Leave target empty. The other steps open it by themselves when needed.\n'
+    '"read": answer a question from what the window shows. target is the whole question.\n'
+    "Use \"type\" only in an app that has a text box. In an app "
+    "without one, a number is entered by pressing one button for each digit, and a calculation ends with Equals.\n"
     'Leave text empty except for "type". Add nothing the user did not ask for. Reply with one JSON object.')
+
+
+def _counts(app: str, registry, context: ToolContext) -> str:
+    """What kind of window it is, as numbers. Nothing a window says may reach the plan, and a number says nothing."""
+    looked = registry.call(desktop.LOOK, {"app": app}, context)
+    if not looked.ok:
+        return f"{app}: {looked.error}"
+    can = [one.get("can", "") for one in looked.value["controls"]]
+    return f"{app}: {sum('press' in one for one in can)} buttons, {sum('type' in one for one in can)} text boxes"
 
 
 def run(line, registry, context: ToolContext, record: AgentRecord, prompt: str) -> AgentResult:
@@ -57,15 +71,26 @@ def run(line, registry, context: ToolContext, record: AgentRecord, prompt: str) 
         validate(reply, request.schema)
         return reply
 
-    apps = sorted({PureWindowsPath(program).stem for program in desktop.allowed()})
-    if not apps:
+    allowed = desktop.allowed()
+    if not allowed:
         return AgentResult("answer", "No app is allowed yet. The owner can allow one on the Tools page.")
+    apps = _meant(prompt, sorted({app.name for app in allowed}))
+    if not apps:
+        return AgentResult("answer", f"Which app? Allowed are: {', '.join(sorted({app.name for app in allowed}))}.")
     done: list[str] = []
     steps: list[dict] = []
     try:
-        steps = ask(InferenceRequest(({"role": "system", "content": _PLAN}, {"role": "user", "content": prompt}),
+        system = "\n".join([_PLAN, *(_counts(app, registry, context) for app in apps)])
+        steps = ask(InferenceRequest(({"role": "system", "content": system}, {"role": "user", "content": prompt}),
                                      schema=_plan_schema(apps), context_tokens=record.context_tokens))["steps"]
+        if not re.search(r"\b(play|start|listen|hear|put on)", prompt, re.IGNORECASE):  # the model likes to add this
+            steps[:] = [step for step in steps if not (step["do"] == "press" and re.match("play\\b", step["target"], re.I))]
+        searched = ""
         for step in steps:
+            if step["do"] == "type":
+                searched = step["text"]
+            elif step["do"] == "press" and searched and step["target"].strip().casefold() in ("play", "play button"):
+                step["target"] = f"Play {searched}"  # and not what was playing before
             done.append(_do(step, ask, registry, context, record))
     except _Ended as error:
         done.append(str(error))
@@ -79,31 +104,94 @@ def run(line, registry, context: ToolContext, record: AgentRecord, prompt: str) 
     return AgentResult("answer", "\n".join(done), steps=len(done))
 
 
+def _meant(prompt: str, apps: list[str]) -> list[str]:
+    """The apps the user names, or the only one there is. No other app is opened or read, not even to make the plan."""
+    words = {word for word in re.findall(r"\w+", prompt.lower()) if len(word) > 3}
+    named = [app for app in apps if any(word in app.lower() or app.lower() in word for word in words)]
+    return named or (apps if len(apps) == 1 else [])
+
+
+# How Windows names these keys. The model does not need to be asked, and it once took a wrong one for "2".
+_KEYS = dict(zip("0123456789+-=", ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "plus",
+                                   "minus", "equals")))
+_KEYS |= dict.fromkeys(("×", "*", "x", "times", "multiply"), "multiply by") | dict.fromkeys(("÷", "/", "divide"), "divide by")
+
+
+def _named(controls: list[dict], target: str) -> int | None:
+    """The one control with exactly this name."""
+    wanted = target.strip().casefold().removesuffix(" button")
+    if wanted.startswith("play "):  # of all that can be played, the longest name that was asked for, and of these the first
+        fitting = [one for one in controls if one["name"].casefold().startswith("play ")
+                   and f"{one['name'].casefold()} " in f"{wanted} "]
+        return max(fitting, key=lambda one: len(one["name"]))["id"] if fitting else None
+    found = [one["id"] for one in controls if one["name"].casefold() in (wanted, _KEYS.get(wanted, wanted))]
+    return found[0] if len(found) == 1 else None
+
+
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d+(?:[.,]\d+)*", text))
+
+
 class _Ended(Exception):
     """A step was refused or not possible. The steps after it may depend on it, so none of them is done."""
 
 
 def _do(step: dict, ask, registry, context: ToolContext, record: AgentRecord) -> str:
-    looked = registry.call(desktop.LOOK, {"app": step["app"]}, context)
-    if not looked.ok:
-        raise _Ended(looked.error)
-    controls = looked.value["controls"]
-    window = ContextSegment(json.dumps(looked.value, ensure_ascii=False), f"tool:{desktop.LOOK}", tainted=True)
+    def look() -> dict:
+        looked = registry.call(desktop.LOOK, {"app": step["app"]}, context)
+        if not looked.ok:
+            raise _Ended(looked.error)
+        return looked.value
 
-    def choose(question: str, schema: dict) -> dict:
+    def choose(question: str, schema: dict, shown) -> dict:
+        window = ContextSegment(json.dumps(shown, ensure_ascii=False), f"tool:{desktop.LOOK}", tainted=True)
         return ask(agents.build_request(record, question, schema, [], [window], []))
 
+    seen = look()
+    if step["do"] == "open":
+        return f"{step['app']} is open."
     if step["do"] == "read":
-        return choose(f"Answer from the window: {step['target']}", _object(answer={"type": "string", "minLength": 1}))["answer"]
+        return _read(step["target"], seen, choose)
 
-    usable = [one["id"] for one in controls if step["do"] in one.get("can", "")]
-    chosen = choose(f"The user wants to {step['do']} here: {step['target']}\nReply with the id of that control, or -1 when "
-                    "the window does not have it.", _object(id={"enum": [*usable, -1]}))["id"]
-    if chosen == -1:
-        raise _Ended(f"The window has no “{step['target']}” that could be used.")
     typing = step["do"] == "type"
+    song = step["target"].casefold().startswith("play ")
+    end = time.monotonic() + 2 * desktop.LOADING_SECONDS
+    while song and _named(seen["controls"], step["target"]) is None and time.monotonic() < end:
+        time.sleep(0.3)
+        seen = look()
+    for attempt in range(2):
+        controls = [one for one in seen["controls"] if step["do"] in one.get("can", "")]
+        chosen = _named(controls, step["target"])
+        if chosen is None and not typing and re.fullmatch(r"[0-9]{2,20}", step["target"]):  # one key per digit
+            return "\n".join(_do({**step, "target": digit}, ask, registry, context, record) for digit in step["target"])
+        if chosen is None and song:
+            break  # a wrong song is worse than none
+        if chosen is None:
+            chosen = choose(f"The user wants to {step['do']} here: {step['target']}\nReply with the id of that control, or -1 "
+                            "when the window does not have it.", _object(id={"enum": [*(one["id"] for one in controls), -1]}),
+                            [{"id": one["id"], "kind": one["kind"], "name": one["name"][:100]} for one in controls])["id"]
+        if chosen != -1:
+            break
+        if attempt == 0:  # the window may still be loading
+            time.sleep(desktop.LOADING_SECONDS)
+            seen = look()
+    if chosen in (None, -1):
+        raise _Ended(f"The window has no “{step['target']}” that could be used.")
     result = registry.call(desktop.TYPE if typing else desktop.PRESS,
                            {"id": chosen, **({"text": step["text"]} if typing else {})}, context)
     if not result.ok:
         raise _Ended(result.error)
     return result.value["result"]
+
+
+def _read(question: str, seen: dict, choose) -> str:
+    controls = seen["controls"]
+    # The rest of the request is left out: with it the model worked a sum out itself instead of reading the display.
+    reply = choose(f"{question}\nAnswer in one sentence with what the window really shows, also when it looks wrong. ids are "
+                   "the controls where it stands.", _object(
+                       ids={"type": "array", "maxItems": 5, "items": {"enum": [one["id"] for one in controls]}},
+                       answer={"type": "string", "minLength": 1}), seen)
+    shown = [" ".join(filter(None, (one["name"], one.get("text")))) for one in controls]
+    if _numbers(reply["answer"]) <= _numbers(" ".join([question, *seen["windows"], *shown])):
+        return reply["answer"]
+    return "The window shows: " + (" · ".join(shown[number] for number in reply["ids"]) or "nothing that answers this")

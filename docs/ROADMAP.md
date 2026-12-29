@@ -14,7 +14,7 @@ computer, several agents at once on one shared model, Python without Docker, and
 | 4 | Sandboxed Python without Docker | Built and attacked in a real browser. Ready for review when CI is green |
 | 5 | Optional web search | Built, off until a provider and a confinement are chosen. No real search was made |
 | 6 | Local coding agent | Our side is built and tested with a stand-in agent. OpenCode does not fit the rules as it is: [CODING_AGENT.md](CODING_AGENT.md). No packet capture |
-| 7 | Voice and desktop | Tools page, MCP servers, emergency stop, and desktop control on Windows: allowed apps only, a click before each action. **No voice** |
+| 7 | Voice and desktop | Tools page, MCP servers, emergency stop, and desktop control on Windows: one switch, allowed apps only, asks before risky or all actions. **No voice** |
 | 8 | Organisation readiness | Audit log, roles, retention, encrypted backup and the Privacy Proof page are built. The offline bundle was tried with stand-in packages only |
 
 "Built" means that the code and its tests exist. The acceptance criteria below decide when a phase is done. Phases 4 to 8 come
@@ -177,7 +177,10 @@ Phase 1 as written replaces only `agent.py`. The others need a decision (below).
 ### Phase 7: voice and desktop
 - Speech works offline on the CPU. Only allowed apps and chosen folders or windows can be reached. The emergency stop works during any action.
 
-- Desktop control, 29 December 2026: 8 of 8 tasks right with `qwen3:8b` on a small test program (one pass, simple windows). An agent
+- Desktop control in everyday apps, 29 December 2026, `qwen3:8b`, one pass each, after fixes made on these same apps: Calculator (sums,
+  square root), Notepad (type, read) and Spotify (search, play the song asked for, pause) worked. Spotify requests took 2 to 8 s
+  with the app open and the model loaded. A sum's result is checked against the window, because the model once invented one.
+- Desktop control, first version, 29 December 2026: 8 of 8 tasks right with `qwen3:8b` on a small test program (one pass, simple windows). An agent
   that chose its own next step failed the same two-step tasks, so the steps are now made from the user's words first. Not measured
   with large everyday apps. There is no screenshot, so an app that does not name its controls cannot be used, and a link is never pressed.
 

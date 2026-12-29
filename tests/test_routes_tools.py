@@ -22,7 +22,7 @@ MEMBER = "tools_member"
 ROUTES = [
     ("GET", "/tools"), ("GET", "/tools/status"), ("POST", "/tools/stop"), ("POST", "/tools/resume"),
     ("GET", "/tools/desktop"), ("POST", "/tools/desktop/allow"), ("POST", "/tools/desktop/forbid"),
-    ("POST", "/tools/desktop/decide"), ("POST", "/tools/grants"), ("POST", "/tools/grants/revoke"), ("POST", "/tools/servers"),
+    ("POST", "/tools/desktop/decide"), ("POST", "/tools/desktop/switch"), ("POST", "/tools/grants"), ("POST", "/tools/grants/revoke"), ("POST", "/tools/servers"),
     ("GET", "/tools/servers/x/review"), ("POST", "/tools/servers/x/approve"), ("POST", "/tools/servers/x/inspect"),
     ("POST", "/tools/servers/x/revoke"), ("DELETE", "/tools/servers/x"),
     ("POST", "/tools/servers/x/tools/y/approve"), ("POST", "/tools/servers/x/tools/y/revoke"),

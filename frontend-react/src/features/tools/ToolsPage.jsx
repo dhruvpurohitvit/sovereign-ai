@@ -43,6 +43,7 @@ export default function ToolsPage() {
       <ErrorNotice error={error} />
       {data && (
         <>
+          <DesktopApps onSwitch={load} />
           <section className="hub-section">
             <h2>Tools</h2>
             {data.tools.map((tool) => (
@@ -51,7 +52,6 @@ export default function ToolsPage() {
                 capabilities={data.capabilities} run={run} busy={busy} />
             ))}
           </section>
-          <DesktopApps />
           <section className="hub-section">
             <h2>Tool servers from other people (MCP)</h2>
             {!data.third_party.allowed && <p className="notice error">{data.third_party.reason}</p>}

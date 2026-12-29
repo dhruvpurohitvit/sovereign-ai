@@ -2,13 +2,17 @@
 Desktop control: an agent reads and operates the windows of programs the owner has allowed. Windows only, never in the
 Confidential profile, and only for the owner.
 
-What a model asks for is never enough. Every press and every text waits until the owner has seen exactly what would
-happen and has clicked "Allow". Before it is done, everything is checked again: the emergency stop, the grant, the
-program, and that the control is still the same one.
+Off until the owner turns it on, which gives the three grants; turning it off takes them back.
+
+What a model asks for is never enough. A press or a text waits until the owner has seen exactly what would happen and
+has clicked "Allow". For an app where the owner wants to be asked about risky actions only, code decides what is not
+risky, from a short list; everything it does not know is asked. Before anything is done, all is checked again: the
+emergency stop, the grant, the program, and that the control is still the same one.
 """
 
 from __future__ import annotations
 
+import re
 import secrets
 import sqlite3
 import sys
@@ -18,13 +22,15 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
-from backend import audit, isolation, policy
+from backend import audit, egress, isolation, policy
 from backend.contracts import Capability, Feature, PolicyDenied, Profile, ToolContext, ToolSpec
 from backend.db import DEFAULT_DB_PATH
 from backend.websearch import chat as web_chat
 
 WINDOWS = sys.platform == "win32"
 ASK_SECONDS = 90
+OPEN_SECONDS = 15
+LOADING_SECONDS = 2
 LOOK, PRESS, TYPE = "desktop_look", "desktop_press", "desktop_type"
 TOOLS = frozenset({LOOK, PRESS, TYPE})
 # Cannot be allowed. A browser shows Sovereign itself, where the agent could press "Allow", and can send anything
@@ -34,7 +40,21 @@ NEVER = frozenset(f"{name}.exe" for name in (
     "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "wsl",
     "mintty", "alacritty", "wezterm-gui", "putty", "python", "pythonw", "py", "node", "java", "javaw", "wscript",
     "cscript", "mshta", "rundll32", "mmc", "regedit", "taskmgr", "explorer", "systemsettings", "applicationframehost",
-    "code", "cursor", "devenv", "idea64", "pycharm64", "control", "msconfig", "securityhealthhost", "sechealthui"))
+    "code", "cursor", "devenv", "idea64", "pycharm64", "control", "msconfig", "securityhealthhost", "sechealthui",
+    "shellexperiencehost", "startmenuexperiencehost", "searchhost", "shellhost", "lockapp", "msinfo32", "services",
+    "wifitask", "netplwiz", "credentialuibroker", "consent"))
+# These do what is typed into them, so they are asked about every time.
+ALWAYS_ASK = frozenset({"claude.exe", "chatgpt.exe", "codex.exe", "docker desktop.exe"})
+# Refused in every app, whoever agrees: the connections and the protection of this computer.
+_FORBIDDEN = re.compile(r"wi-?fi|wlan|bluetooth|air ?plane|flight mode|mobile data|hotspot|\bvpn\b|firewall|defender|"
+                        r"anti-?virus|real-time protection|shut ?down", re.IGNORECASE)
+# What an app may do without a question when the owner chose "only risky". Exact names: "Search" is here, "Send" is not.
+_HARMLESS = frozenset((
+    "play", "pause", "next", "previous", "search", "back", "forward", "home", "zoom in", "zoom out", "mute", "unmute",
+    "clear search field"))
+_CALCULATOR = frozenset((  # harmless only there: "Clear" may empty a list elsewhere, and digits may dial a number
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "plus", "minus",
+    "multiply by", "divide by", "equals", "percent", "square root", "square", "decimal separator", "clear", "clear entry"))
 
 
 @dataclass
@@ -63,7 +83,8 @@ def _connect() -> closing[sqlite3.Connection]:
 
 
 with _connect() as _connection:
-    _connection.execute("CREATE TABLE IF NOT EXISTS desktop_apps (program TEXT PRIMARY KEY)")
+    _connection.execute("CREATE TABLE IF NOT EXISTS desktop_programs (key TEXT PRIMARY KEY, program TEXT NOT NULL, "
+                        "risky_only INTEGER NOT NULL DEFAULT 0)")
 
 
 def refusal(profile: Profile) -> str:
@@ -80,11 +101,23 @@ def _name(program: str) -> str:
     return PureWindowsPath(program).name.lower()
 
 
-def allowed() -> list[str]:
-    """The paths the owner has allowed. NEVER is asked again: it may have grown since."""
+@dataclass(frozen=True)
+class App:
+    key: str  # opens it: a path, or the id of an app from the Store
+    program: str  # its path when it was allowed
+    risky_only: bool
+
+    @property
+    def name(self) -> str:
+        return PureWindowsPath(self.program).stem
+
+
+def allowed() -> list[App]:
+    """What the owner has allowed. NEVER is asked again: it may have grown since."""
     with _connect() as connection:
-        rows = connection.execute("SELECT program FROM desktop_apps ORDER BY program").fetchall()
-    return [program for (program,) in rows if _name(program) not in NEVER]
+        rows = connection.execute("SELECT key, program, risky_only FROM desktop_programs ORDER BY program").fetchall()
+    return [App(key, program, bool(risky) and _name(program) not in ALWAYS_ASK) for key, program, risky in rows
+            if _name(program) not in NEVER]
 
 
 def _windows() -> list:
@@ -95,28 +128,55 @@ def _windows() -> list:
 
 def open_programs() -> list[dict]:
     """The programs with a window now, for the owner to choose from."""
-    titles: dict[str, list[str]] = {}
+    found: dict[str, dict] = {}
     for window in _windows():
         if window.title and _name(window.program) not in NEVER:
-            titles.setdefault(window.program, []).append(window.title)
-    return [{"program": program, "titles": found} for program, found in sorted(titles.items())]
+            found.setdefault(window.key, {"key": window.key, "program": window.program, "titles": []})
+            found[window.key]["titles"].append(window.title)
+    return sorted(found.values(), key=lambda one: one["program"])
 
 
-def allow(program: str, *, actor: str) -> None:
+def allow(key: str, risky_only: bool | None = None, *, actor: str) -> None:
+    """Allow an app, or change when it asks."""
+    program = next((app.program for app in allowed() if app.key == key), None) or \
+        next((window.program for window in _windows() if window.key == key), None)  # so that no typed path gets in
+    if program is None:
+        raise ValueError("This app has no open window. Open it first.")
     if _name(program) in NEVER:
         raise ValueError("This program can never be allowed.")
-    if program not in {window.program for window in _windows()}:  # so that no typed path gets in
-        raise ValueError("This program has no open window.")
-    audit.record("desktop.allow", actor=actor, outcome="allowed", target=_name(program))
+    if risky_only is None:
+        risky_only = _name(program) not in ALWAYS_ASK
+    if risky_only and _name(program) in ALWAYS_ASK:
+        raise ValueError("This app does what is typed into it, so every action is asked.")
+    audit.record("desktop.allow", actor=actor, outcome="allowed", target=_name(program),
+                 details={"asks": "risky actions only" if risky_only else "every action"})
     with _connect() as connection:
-        connection.execute("INSERT OR IGNORE INTO desktop_apps VALUES (?)", (program,))
+        connection.execute("INSERT OR REPLACE INTO desktop_programs VALUES (?, ?, ?)", (key, program, risky_only))
 
 
-def forbid(program: str, *, actor: str) -> None:
+def forbid(key: str, *, actor: str) -> None:
     with _connect() as connection:
-        connection.execute("DELETE FROM desktop_apps WHERE program = ?", (program,))
+        connection.execute("DELETE FROM desktop_programs WHERE key = ?", (key,))
     # After the delete: a broken audit log must not keep it allowed.
-    audit.record("desktop.forbid", actor=actor, outcome="info", target=_name(program))
+    audit.record("desktop.forbid", actor=actor, outcome="info", target=_name(key))
+
+
+# --------------------------------------------------------------- the switch
+
+def is_on(actor: str) -> bool:
+    from backend.tools.registry import Registry
+
+    registry = Registry()
+    return all(Capability.DESKTOP in registry.granted(actor, tool) for tool in TOOLS)
+
+
+def switch(on: bool, registry, *, actor: str) -> None:
+    """The big button. It is nothing but the three grants, so that no second setting can say something else."""
+    for tool in sorted(TOOLS):
+        if on:
+            registry.grant(actor, tool, Capability.DESKTOP, granted_by=actor)
+        else:
+            registry.revoke(actor, tool, revoked_by=actor)
 
 
 # ------------------------------------------------------------- the question
@@ -166,6 +226,14 @@ def cancel(session_id: str) -> None:
         ask.answered.set()
 
 
+def _harmless(program: str, control, text: str | None) -> bool:
+    name = control.name.strip().casefold()
+    if text is not None:  # into a search box, and nothing is lost
+        return "search" in name or name == "what do you want to play?"  # Spotify's search box
+    return control.kind == "tab" or (control.kind == "button" and (
+        name in _HARMLESS or name.startswith("play ") or _name(program) == "calculatorapp.exe" and name in _CALCULATOR))
+
+
 def _agreed(ask: Ask) -> bool:
     end = time.monotonic() + ASK_SECONDS
     with _lock:
@@ -197,21 +265,29 @@ def _check(context: ToolContext, tool: str) -> None:
 def _look(context: ToolContext, arguments: dict) -> dict:
     _check(context, LOOK)
     name = arguments["app"].lower().removesuffix(".exe")
-    programs = {program for program in allowed() if PureWindowsPath(program).stem.lower() == name}
-    if not programs:
+    keys = {app.key for app in allowed() if app.name.lower() == name}
+    if not keys:
         raise PolicyDenied("The owner has not allowed an app with this name.")
-    return _show(context, programs)
+    if not any(window.key in keys for window in _windows()):
+        egress.open_app(min(keys))
+        end = time.monotonic() + OPEN_SECONDS
+        while not any(window.key in keys for window in _windows()):
+            if time.monotonic() > end or isolation.stopped():
+                raise PolicyDenied("The app did not open.")
+            time.sleep(0.2)
+        time.sleep(2)  # an app shows its window before it is ready
+    return _show(context, keys)
 
 
-def _show(context: ToolContext, programs: set[str]) -> dict:
+def _show(context: ToolContext, keys: set[str]) -> dict:
     from backend import desktop_windows
 
-    found = [window for window in _windows() if window.program in programs]
+    found = [window for window in _windows() if window.key in keys]
     if not found:
-        raise PolicyDenied("This app has no open window. The user has to open it.")
+        raise PolicyDenied("This app has no open window.")
     controls = desktop_windows.read(found)
     with _lock:
-        _seen[context.session_id] = [(next(w.program for w in found if w.pid == one.pid), one) for one in controls]
+        _seen[context.session_id] = [(next(w for w in found if w.pid == one.pid), one) for one in controls]
     lines = []
     for number, one in enumerate(controls):
         can = " and ".join(word for word, yes in (("press", one.can_press), ("type", one.can_type)) if yes)
@@ -236,21 +312,28 @@ def _act(context: ToolContext, tool: str, number: int, text: str | None) -> dict
         seen = _seen.get(context.session_id, [])
     if number >= len(seen):
         raise PolicyDenied("There is no control with this id. Call desktop_look first.")
-    program, control = seen[number]
+    window, control = seen[number]
+    program = window.program
     if not (control.can_press if text is None else control.can_type):
         raise PolicyDenied("This control cannot be pressed." if text is None else "Nothing can be typed there.")
     if text is not None and text == control.text:
-        raise PolicyDenied("This step is finished: exactly this text stands there already.")
+        return {"result": "Exactly this text stands there already."}
+    if _FORBIDDEN.search(control.name):
+        raise PolicyDenied("Connections and protection of this computer are never changed by an agent.")
+    app = next((app for app in allowed() if app.key == window.key), None)
+    if app is None:
+        raise PolicyDenied("The owner does not allow this app any more.")
     action = "press" if text is None else "type"
-    agreed = _agreed(Ask(secrets.token_urlsafe(24), context.actor, context.session_id, program, control.window, action,
+    unasked = app.risky_only and _harmless(program, control, text)
+    agreed = unasked or _agreed(Ask(secrets.token_urlsafe(24), context.actor, context.session_id, program, control.window, action,
                          f"{control.kind} “{control.name}”", text or "", control.text if action == "type" else ""))
-    details = {"session": context.session_id, "action": action}
+    details = {"session": context.session_id, "action": action, "asked": not unasked}
     if not agreed:
         audit.record("desktop.act", actor=context.actor, outcome="refused", target=_name(program), details=details,
                      reason="the user did not allow it")
         raise PolicyDenied("The emergency stop is on." if isolation.stopped() else "The user did not allow this.")
     _check(context, tool)
-    if program not in allowed():
+    if window.key not in {one.key for one in allowed()}:
         raise PolicyDenied("The owner does not allow this app any more.")
     audit.record("desktop.act", actor=context.actor, outcome="allowed", target=_name(program), details=details)
     try:
@@ -263,7 +346,7 @@ def _act(context: ToolContext, tool: str, number: int, text: str | None) -> dict
     if not answered:
         done = f"The app did not answer in time. It may have done it: {what}."
     try:
-        return {**_show(context, {program}), "result": done}
+        return {**_show(context, {window.key}), "result": done}
     except PolicyDenied:
         return {"result": f"{done} The app has no open window now."}
 
@@ -272,10 +355,10 @@ def register_tools(registry, profile: Profile) -> None:
     """Without the feature there are no such tools."""
     if refusal(profile):
         return
-    names = ", ".join(sorted({PureWindowsPath(program).stem for program in allowed()})) or "none yet"
+    names = ", ".join(sorted({app.name for app in allowed()})) or "none yet"
     needs = frozenset({Capability.DESKTOP})
     registry.register(ToolSpec(
-        LOOK, f"Show the windows and controls of an open app on this computer. Allowed apps: {names}.",
+        LOOK, f"Show the windows and controls of an app on this computer. Opens the app when it is closed. Allowed apps: {names}.",
         {"type": "object", "properties": {"app": {"type": "string", "minLength": 1, "maxLength": 100}},
          "required": ["app"], "additionalProperties": False}, needs, _look))
     number = {"id": {"type": "integer", "minimum": 0, "maximum": 1000}}
