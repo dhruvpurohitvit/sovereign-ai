@@ -345,3 +345,15 @@ def test_nothing_starts_where_isolation_is_impossible(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(IsolationError, match="on this system"):
         isolation.start(ChildSpec("test", SHELL))
+
+
+def test_the_folder_with_accounts_and_audit_log_is_never_shared(tmp_path, monkeypatch):
+    storage = tmp_path / "project" / "storage"
+    (storage / "inner").mkdir(parents=True)
+    (tmp_path / "project" / "other").mkdir()
+    monkeypatch.setenv("SOVEREIGN_DB_PATH", str(storage / "app.db"))
+    for folder in (storage, storage.parent):
+        with pytest.raises(IsolationError, match="accounts"):
+            isolation._check(ChildSpec("test", SORT, readable=(str(folder),)))
+    if WINDOWS or sys.platform == "linux":
+        isolation._check(ChildSpec("test", SORT, readable=(str(tmp_path / "project" / "other"),)))
