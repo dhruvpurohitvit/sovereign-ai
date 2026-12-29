@@ -97,6 +97,11 @@ One pass of each set on the isolated Ollama, 29 December 2026: search scores ide
 refused 10 of 10, faithfulness 86.5%, first token p50 0.72 s and p95 0.82 s, total p50 2.2 s and p95 7.1 s, tool calls
 30 of 30. The slower p95 after Phase 0.5 did not come back.
 
+### Document text moved out of the system message
+
+One pass each on 29 December 2026 with `qwen3:8b`, before and after: expected facts 85% and 87.5% (34 and 35 of 40), unanswerable
+refused 10 of 10 both times, faithfulness 94.6% and 97.2%. One pass cannot show an improvement, only that nothing got clearly worse.
+
 ## Phases and acceptance criteria
 
 ### Phase 0.5: firewall fixes

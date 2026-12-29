@@ -133,9 +133,6 @@ class Generation:
         user_prompt = (state.get("config") or {}).get("system_prompt")
         if user_prompt:
             text += f"\n\nUSER SYSTEM PROMPT:\n{user_prompt}\n"
-        if state.get("rag_context"):
-            # known bug: untrusted document text gets the authority of the system message.
-            text += f"\n\nLOCAL RAG CONTEXT:\n{state['rag_context']}"
         return text
 
     def _user_text(self, prompt: str, file_path: str | None) -> str:
@@ -148,6 +145,12 @@ class Generation:
             # known bug: the model gets the error, with the server's path in it, as if it were the code.
             code = f"Could not read uploaded file: {error}"
         return f"{prompt}\n\nUPLOADED CODE:\n{code}" if code else prompt
+
+    @staticmethod
+    def _documents(state: AgentState) -> list[ContextSegment]:
+        """What the search found in the person's documents. Whoever wrote a document may have hidden orders in it."""
+        found = state.get("rag_context")
+        return [ContextSegment(found, "document:passages found for this question", tainted=True)] if found else []
 
     def _tables(self, state: AgentState) -> list[ContextSegment]:
         """What the chat's CSV files are called and which columns they have, for a person who may use files."""
@@ -185,7 +188,7 @@ class Generation:
         )
         messages = [SystemMessage(content=self._system_text(state, wants_code)),
                     *self._history_messages(state["session_id"])]
-        outside = web_chat.segments(state["session_id"]) + self._tables(state)
+        outside = [*web_chat.segments(state["session_id"]), *self._tables(state), *self._documents(state)]
         if outside:  # as data in a message of its own, never in the system message
             messages.append(HumanMessage(content=build_messages("", outside, [], "")[1]["content"]))
 
