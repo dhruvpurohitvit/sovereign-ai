@@ -9,7 +9,7 @@ from backend.roles import ACTIONS, ROLES, role_allows
 PUBLIC = "public"  # before signing in
 CONTROL = "control token"  # the tray icon, checked by its own token
 
-# Every route in backend/api.py and the action it needs.
+# Every route and the action it needs. routes_web.py answers 404 to guests, so that they do not learn of it.
 ROUTES = {
     "GET /api/health": PUBLIC,
     "GET /auth/status": PUBLIC,
@@ -77,6 +77,31 @@ ROUTES = {
     "DELETE /admin/members/{username}": "members.manage",
     "GET /admin/members/{username}/sessions": "members.read_chats",
     "GET /admin/members/{username}/history/{session_id}": "members.read_chats",
+    "GET /tools/status": "tools.manage",
+    "POST /tools/stop": "tools.manage",
+    "POST /tools/resume": "tools.manage",
+    "GET /tools": "tools.manage",
+    "POST /tools/grants": "tools.manage",
+    "POST /tools/grants/revoke": "tools.manage",
+    "POST /tools/servers": "tools.manage",
+    "GET /tools/servers/{server}/review": "tools.manage",
+    "POST /tools/servers/{server}/approve": "tools.manage",
+    "POST /tools/servers/{server}/inspect": "tools.manage",
+    "POST /tools/servers/{server}/revoke": "tools.manage",
+    "DELETE /tools/servers/{server}": "tools.manage",
+    "POST /tools/servers/{server}/tools/{tool}/approve": "tools.manage",
+    "POST /tools/servers/{server}/tools/{tool}/revoke": "tools.manage",
+    "GET /web/status": "web.use",
+    "POST /web/switch": "web.switch",
+    "DELETE /web/switch": "web.switch",
+    "GET /web/chats/{session_id}": "web.use",
+    "POST /web/proposals": "web.use",
+    "POST /web/proposals/{proposal_id}/approve": "web.use",
+    "DELETE /web/proposals/{proposal_id}": "web.use",
+    "GET /sandbox.html": PUBLIC,
+    "GET /sandbox/state": "chat.use",
+    "POST /sandbox/violations": "chat.use",
+    "POST /sandbox/allow": "chat.use",
 }
 NEEDS_A_ROLE = {route: action for route, action in ROUTES.items() if action not in (PUBLIC, CONTROL)}
 
@@ -100,6 +125,8 @@ def test_present_roles_keep_exactly_what_they_can_do_today(role):
         path = route.split()[1]
         today = (role == "owner" or not api._matches(path, api.OWNER_ONLY_PREFIXES)) \
             and (role != "guest" or not api._matches(path, api.NOT_FOR_GUESTS_PREFIXES)) \
+            and (role != "guest" or not api._matches(path, ("/web",))) \
+            and (role == "owner" or path != "/web/switch") \
             and not (role == "owner" and route == "DELETE /me")
         assert role_allows(role, action) == today, route
 

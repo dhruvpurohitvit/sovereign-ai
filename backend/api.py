@@ -84,12 +84,12 @@ PUBLIC_API_PATHS = {
 PROTECTED_PREFIXES = (
     "/auth", "/users", "/sessions", "/chat", "/jobs", "/pair", "/models", "/system",
     "/projects", "/sentry", "/history", "/artifacts", "/download", "/admin", "/me",
-    "/privacy", "/web", "/sandbox",
+    "/privacy", "/web", "/sandbox", "/tools",
 )
 # Only the owner may use these: they change the laptop itself.
 # The host only. Model downloads are the one thing allowed through the outbound
 # firewall (backend/egress.py), so only the owner may start them.
-OWNER_ONLY_PREFIXES = ("/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
+OWNER_ONLY_PREFIXES = ("/tools", "/admin", "/models/pull", "/models/download", "/models/search", "/models/files")
 # Guests may not manage models or look at the machine.
 NOT_FOR_GUESTS_PREFIXES = ("/models/load", "/models/downloaded", "/models/presets", "/system", "/sentry")
 if os.getenv("SOVEREIGN_EXPOSE_DOCS", "false").lower() == "true":

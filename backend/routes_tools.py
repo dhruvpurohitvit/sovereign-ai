@@ -6,7 +6,6 @@ approved again, starts without any grant. Agents get their tools from current_re
 """
 
 import asyncio
-import os
 import threading
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
@@ -16,13 +15,14 @@ from pydantic import BaseModel
 
 from backend import isolation, policy
 from backend.auth import SESSION_COOKIE, current_user
-from backend.contracts import AuditUnavailable, Capability, Feature, IsolationError, PolicyDenied, Profile
+from backend.contracts import AuditUnavailable, Capability, Feature, IsolationError, PolicyDenied
 from backend.db import db
 from backend.mcp import bridge
 from backend.mcp.client import McpError
 from backend.mcp.servers import Servers, Tool
 from backend.tools.data_query import DESCRIBE_TABLE, QUERY_TABLE
 from backend.tools.registry import Registry
+from backend.websearch import settings
 
 _servers: Servers | None = None
 _servers_lock = threading.Lock()
@@ -46,11 +46,6 @@ def _build() -> tuple[Registry, dict[str, str]]:
     for spec in (DESCRIBE_TABLE, QUERY_TABLE):
         registry.register(spec)
     return registry, bridge.register_tools(registry, servers())
-
-
-def current_profile() -> Profile:
-    """SOVEREIGN_PROFILE=personal turns third-party servers on. Anything else is Confidential."""
-    return policy.parse_profile(os.getenv("SOVEREIGN_PROFILE"))
 
 
 async def owner(request: Request) -> str:
@@ -143,7 +138,7 @@ def overview():
     tools += [{**_tool(tool), "reason": refused.get(name, "")} for name, tool in known.items()]
     for tool in tools:
         tool["grants"] = [grant for grant in grants if grant["tool"] == tool["name"]]
-    feature = policy.feature_allowed(current_profile(), Feature.THIRD_PARTY_MCP)
+    feature = policy.feature_allowed(settings.profile(), Feature.THIRD_PARTY_MCP)
     running = servers().running()
     return {
         "third_party": {"allowed": feature.allowed, "reason": feature.reason},
@@ -238,7 +233,7 @@ def approve_server(server: str, body: Seen, name: str = Depends(owner)):
 def inspect_server(server: str, name: str = Depends(owner)):
     """Starts an approved server and asks for its tools, for the owner to read."""
     with _errors():
-        return {"tools": [_tool(tool) for tool in servers().inspect(server, actor=name, profile=current_profile())]}
+        return {"tools": [_tool(tool) for tool in servers().inspect(server, actor=name, profile=settings.profile())]}
 
 
 @router.post("/servers/{server}/revoke")

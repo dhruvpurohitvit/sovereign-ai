@@ -22,7 +22,7 @@ function collector(show) {
 }
 
 /** One finished code block. Python gets a button; only a click on it runs the code. */
-export default function CodeBlock({ code, python }) {
+export default function CodeBlock({ code, python, sessionId }) {
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState(null); // null until the first run
   const [stopped, setStopped] = useState(""); // the reason, while Python is blocked
@@ -33,7 +33,7 @@ export default function CodeBlock({ code, python }) {
     setError("");
     setOutput("");
     let live = true;
-    const result = await runGuarded(code, collector((text) => live && setOutput(text)));
+    const result = await runGuarded(code, collector((text) => live && setOutput(text)), sessionId);
     live = false;
     setOutput([result.stdout, result.stderr].filter(Boolean).join("\n"));
     setStopped(result.blocked ? result.reason : "");

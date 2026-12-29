@@ -20,7 +20,8 @@ from pydantic import BaseModel
 
 from backend import audit
 from backend.contracts import AuditUnavailable
-from backend.db import DEFAULT_DB_PATH
+from backend.db import DEFAULT_DB_PATH, db
+from backend.websearch import chat
 
 PAGE = Path(__file__).resolve().parent.parent / "frontend-react" / "dist" / "sandbox.html"
 
@@ -66,8 +67,12 @@ def sandbox_page():
 
 
 @router.get("/sandbox/state")
-def sandbox_state(request: Request):
-    return _state(request.state.user["username"])
+def sandbox_state(request: Request, session_id: str = ""):
+    """Asked before every run. `refused` says why this chat's code may not run: a web page could have written it."""
+    username = request.state.user["username"]
+    if session_id and not db.session_belongs_to_user(session_id, username):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {**_state(username), "refused": chat.NOTE if session_id and chat.has_web(session_id) else ""}
 
 
 @router.post("/sandbox/violations")

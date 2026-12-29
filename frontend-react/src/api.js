@@ -212,7 +212,7 @@ export const api = {
     }),
   access: () => request("/me/access"),
   // Python in the browser: the server only keeps whether this user is blocked, and why
-  sandboxState: () => request("/sandbox/state"),
+  sandboxState: (sessionId = "") => request(`/sandbox/state?session_id=${encodeURIComponent(sessionId)}`),
   reportSandboxBreach: (reason) =>
     request("/sandbox/violations", {
       method: "POST",

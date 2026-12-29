@@ -64,7 +64,7 @@ class Artifacts:
 
     def should_generate_artifact(self, state: dict) -> str:
         wanted = self.detect_artifact_intent(state["prompt"])
-        return "artifact" if wanted and not has_web(state["session_id"]) else "normal"
+        return "artifact" if wanted and not has_web(state.get("session_id", "")) else "normal"
 
     def artifact_node(self, state: dict) -> dict:
         """Asks the model once, writes the file, registers it. Any failure reaches the caller unregistered."""

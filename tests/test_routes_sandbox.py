@@ -125,3 +125,15 @@ def test_a_guest_is_blocked_alone_and_the_block_ends_with_the_account(user):
     assert blocked(guest) == "timeout" and blocked(user) == ""
     api.sharing.delete_account("sandbox_guest")
     assert routes_sandbox._state("sandbox_guest")["blocked"] == ""
+
+
+def test_code_from_a_chat_with_web_text_does_not_run(user):
+    from backend.db import db
+    from backend.websearch import chat
+
+    username = user.get("/sandbox/state").json()["user"]
+    mine, other = db.create_session(user_id=username), db.create_session(user_id="somebody-else")
+    assert user.get("/sandbox/state", params={"session_id": mine}).json()["refused"] == ""
+    chat.save(mine, "search", "python loop", [])
+    assert user.get("/sandbox/state", params={"session_id": mine}).json()["refused"] == chat.NOTE
+    assert user.get("/sandbox/state", params={"session_id": other}).status_code == 404

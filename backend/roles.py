@@ -24,6 +24,7 @@ _CHAT = {
 _MACHINE = {
     "models.load",  # models that are already on this computer
     "system.read",  # graphics card and network checks
+    "web.use",  # propose and approve web searches, where that feature exists
 }
 _HOST = {
     "audit.read",
@@ -37,6 +38,8 @@ _HOST = {
     "retention.manage",
     "settings.manage",
     "settings.read",
+    "tools.manage",  # tools, their grants, outside servers and the emergency stop
+    "web.switch",
 }
 
 ROLES: dict[str, frozenset[str]] = {

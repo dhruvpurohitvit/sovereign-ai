@@ -201,7 +201,7 @@ export default function App() {
           <span className="brand-mark">S</span>
           <div>
             <strong>Sovereign AI</strong>
-            <small>Air-gapped workbench</small>
+            <small>Private workbench</small>
           </div>
         </div>
         <div className="nav-links">

@@ -139,7 +139,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
         <div className="mobile-only privacy-strip"><PrivacyBadge /></div>
         <AccessBar access={access} />
         <ErrorNotice error={error} />
-        <MessageList messages={messages} busy={busy} activeJob={activeJob} />
+        <MessageList messages={messages} busy={busy} activeJob={activeJob} sessionId={sessionId} />
         <WebPanel sessionId={sessionId} onSession={adoptSession} refresh={busy} />
         <Composer
           prompt={prompt}
