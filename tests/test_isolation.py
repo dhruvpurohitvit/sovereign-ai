@@ -175,14 +175,18 @@ def test_an_argument_with_a_space_arrives_whole(folders):
 @pytest.mark.skipif(not WINDOWS, reason="Linux grants nothing on the files themselves")
 def test_permissions_are_taken_back_when_the_program_ends(folders):
     def permissions():
-        said = subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(folders), "/T"], capture_output=True).stdout
+        return {path: rights(path) for path in [folders, *folders.rglob("*")]}
+
+    def rights(path):
+        said = subprocess.run([os.path.join(SYSTEM32, "icacls.exe"), str(path)], capture_output=True, text=True).stdout
         # Who may do what on each file. Windows may newly mark a right as inherited, "(I)", or list it twice,
         # and neither changes anything.
-        entries = [block.replace(b"(I)", b"").splitlines() for block in said.replace(b"\r", b"").split(b"\n\n")]
-        return [sorted({b" ".join(line.split()) for line in block}) for block in entries]
+        entries = said.split("\n\n")[0].removeprefix(str(path)).replace("(I)", "").splitlines()
+        return {entry.strip() for entry in entries}
 
     def differences():
-        return [(old, new) for old, new in zip(before, permissions(), strict=True) if old != new]
+        now = permissions()
+        return [(path, before[path], now[path]) for path in before if now[path] != before[path]]
 
     before = permissions()
     child = isolation.start(ChildSpec("test", SORT, readable=(str(folders / "readable"),),

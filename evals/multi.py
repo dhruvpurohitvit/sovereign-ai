@@ -391,7 +391,10 @@ class Solver:
             calls, final = reads[parts.index(question)::len(parts)], {"answer": "Looked up."}
         if turn < len(calls):
             return calls[turn]
-        return final or {"answer": request.messages[1]["content"].rsplit("Result:\n", 1)[-1]}
+        if final:
+            return final
+        # Without the line that closes the text: its random marker can hold the digits of an expected number.
+        return {"answer": request.messages[1]["content"].rsplit("Result:\n", 1)[-1].rsplit("\n", 1)[0]}
 
 
 # ---------------------------------------------------------------------- run
