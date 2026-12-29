@@ -53,6 +53,10 @@ PROBE_SECONDS = 20
 _SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64")  # Linux
 _POPEN_OPTIONS = {"stdin", "stdout", "stderr", "bufsize", "text", "encoding", "errors", "universal_newlines"}
 
+_started: list[tuple[str, subprocess.Popen]] = []  # what start() started, with the name from its spec
+_started_lock = threading.Lock()
+_stopped = False
+
 
 # ---------------------------------------------------------------- interface
 
@@ -64,19 +68,90 @@ def start(spec: ChildSpec, **popen) -> subprocess.Popen:
     """
     from backend import audit
 
+    global _started
     unknown = set(popen) - _POPEN_OPTIONS
     if unknown:  # env, creationflags, pass_fds and the like could weaken the isolation
         raise TypeError(f"isolation.start does not accept {', '.join(sorted(unknown))}")
     try:
+        _refuse_if_stopped(spec)
         prove(spec)
         # Written before the start: what cannot be recorded does not run.
         audit.record("child.start", actor="server", outcome="allowed", target=spec.name,
                      reason="the probe could not reach any network", details={"program": spec.program})
-        return _launch(spec, **popen)
+        child = _launch(spec, **popen)
+        with _started_lock:
+            _started = [(name, other) for name, other in _started if other.poll() is None] + [(spec.name, child)]
+        try:
+            _refuse_if_stopped(spec)  # again: stop_all() may have looked just before this one was on the list
+        except IsolationError:
+            child.kill()
+            child.wait()
+            raise
+        return child
     except IsolationError as error:
         audit.record("child.start", actor="server", outcome="refused", target=spec.name, reason=str(error),
                      details={"program": spec.program})
         raise
+
+
+def running() -> list[str]:
+    """The names of the programs that start() started in this process and that still run."""
+    with _started_lock:
+        return [name for name, child in _started if child.poll() is None]
+
+
+def stopped() -> bool:
+    """Whether the emergency stop is on. It is a file, so it also holds for other processes and after a restart."""
+    try:
+        os.lstat(_stop_file())
+    except FileNotFoundError:
+        return _stopped
+    except OSError:  # cannot be told
+        return True
+    return True
+
+
+def stop_all(*, actor: str) -> list[str]:
+    """The emergency stop: end every program at once, and start none until allow_again(). Returns what was ended."""
+    from backend import audit
+
+    global _stopped
+    _stopped = True  # before anything that can fail
+    saved = True
+    try:
+        _stop_file().touch()
+    except OSError:  # a full disk must not keep the programs alive
+        saved = False
+    with _started_lock:
+        ended = [(name, child) for name, child in _started if child.poll() is None]
+    for _, child in ended:
+        child.kill()
+    for _, child in ended:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.wait(5)
+    names = [name for name, _ in ended]
+    audit.record("child.stop_all", actor=actor, outcome="info", reason="emergency stop",
+                 details={"ended": names, "holds after a restart": saved})
+    return names
+
+
+def allow_again(*, actor: str) -> None:
+    """Take the emergency stop back. Nothing starts by itself."""
+    from backend import audit
+
+    global _stopped
+    audit.record("child.allow_again", actor=actor, outcome="allowed", reason="the emergency stop was taken back")
+    _stop_file().unlink(missing_ok=True)
+    _stopped = False
+
+
+def _stop_file() -> Path:
+    return _notes() / "stopped"
+
+
+def _refuse_if_stopped(spec: ChildSpec) -> None:
+    if stopped():
+        raise IsolationError(f"{spec.name} was not started: the emergency stop is on")
 
 
 def prove(spec: ChildSpec) -> None:
@@ -146,6 +221,15 @@ def _is_system_folder(folder: str) -> bool:
 def _launch(spec: ChildSpec, **popen) -> subprocess.Popen:
     popen = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL, **popen}
     return (_WindowsChild if sys.platform == "win32" else _start_linux)(spec, **popen)
+
+
+def _notes() -> Path:
+    """The folder for the emergency stop, and on Windows for what has to be cleaned up."""
+    from backend import audit
+
+    folder = audit.path().parent / "isolation"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def _probe(tcp: int, udp: int) -> str:
@@ -263,14 +347,6 @@ def _end_all() -> None:
     for child in list(_running):
         child.kill()
         child.wait()
-
-
-def _notes() -> Path:
-    from backend import audit
-
-    folder = audit.path().parent / "isolation"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
 
 
 def _undo(name: str, sid: str, folders: list[str]) -> None:

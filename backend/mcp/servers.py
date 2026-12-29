@@ -15,8 +15,9 @@ also when it changes back.
 Every start goes through backend.isolation, so no server has a network. Approvals are read from the database for each
 call, so taking one back works at once; a server that is running is ended.
 
-Not covered by the hash: files a script loads by itself, such as a node_modules folder. Install servers where only the
-owner can write.
+A script is hashed together with everything in its folder, because it loads modules from there. Not covered: modules
+from other folders (`python -m name`, a global node_modules), DLLs beside the program, and files in a folder the server
+may write to. The review names what the owner cannot rely on.
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ from backend.db import DEFAULT_DB_PATH, PROJECT_ROOT
 from backend.mcp.client import Limits, McpClient, McpError
 
 _SERVER_NAME = re.compile(r"[a-z0-9_-]{1,32}")  # no dot, so mcp.<server>.<tool> can be read in one way only
+MAX_FILES = 20_000  # in the folder of a script
+MAX_FOLDER_BYTES = 500_000_000
 _NOT_APPROVED = "It has not been approved yet."
 
 
@@ -49,6 +52,7 @@ class Server:
     args: tuple[str, ...]
     readable: tuple[str, ...]
     writable: tuple[str, ...]
+    local_only: bool = False  # the owner's word: its results hold no text from strangers (see agents.py)
     approved: bool = False
     reason: str = ""  # why it is off
 
@@ -58,8 +62,9 @@ class Review:
     """What the owner decides about, and the hash that stands for it."""
 
     server: Server
-    files: Mapping[str, str]  # path -> SHA-256 of the program and the scripts in its arguments
+    files: Mapping[str, str]  # path -> SHA-256 of the program, the scripts in its arguments, and their folders
     seen: str
+    warnings: tuple[str, ...] = ()  # what the hashes do not cover
 
 
 @dataclass(frozen=True)
@@ -95,13 +100,13 @@ class Servers:
     # ------------------------------------------------------------ the list
 
     def add(self, name: str, program: str, args: Iterable[str] = (), *, readable: Iterable[str] = (),
-            writable: Iterable[str] = ()) -> None:
+            writable: Iterable[str] = (), local_only: bool = False) -> None:
         """Put a server on the list, switched off. Raises ValueError. To change one, remove it and add it again."""
-        server = Server(name, program, tuple(args), tuple(readable), tuple(writable))
+        server = Server(name, program, tuple(args), tuple(readable), tuple(writable), local_only is True)
         if not isinstance(name, str) or not _SERVER_NAME.fullmatch(name):
             raise ValueError("A server name has 1 to 32 small letters, digits, hyphens or underscores.")
         self._check_paths(server)
-        spec = {key: getattr(server, key) for key in ("program", "args", "readable", "writable")}
+        spec = {key: getattr(server, key) for key in ("program", "args", "readable", "writable", "local_only")}
         try:
             with closing(self._connect()) as connection, connection:
                 connection.execute("INSERT INTO mcp_servers VALUES (?, ?, NULL, ?)",
@@ -135,11 +140,11 @@ class Servers:
         if server is None:
             raise ValueError(f"There is no server named {name}.")
         try:
-            files = _hash_files(server)
+            files, warnings = _hash_files(server)
         except OSError as error:
             raise ValueError(f"A program file cannot be read ({type(error).__name__}).") from None
-        shown = [server.program, server.args, server.readable, server.writable, files]
-        return Review(server, files, _digest(shown))
+        shown = [server.program, server.args, server.readable, server.writable, server.local_only, files]
+        return Review(server, files, _digest(shown), warnings)
 
     def approve(self, name: str, seen: str, *, actor: str) -> None:
         """Let the server run. `seen` comes from the review the owner looked at. Its tools need their own approval."""
@@ -206,6 +211,10 @@ class Servers:
             self._refresh(tool.server, client, actor)
             self._require(tool)
             return client.call_tool(tool.name, arguments)
+
+    def running(self) -> list[str]:
+        with self._lock:
+            return [name for name, client in self._running.items() if not client.failure]
 
     def stop(self, name: str, *, actor: str) -> None:
         """End the server. It stays approved and starts again when a tool is used."""
@@ -367,6 +376,8 @@ class Servers:
             private = data | {os.path.realpath(PROJECT_ROOT)} if folder in server.writable else data
             if any(_overlap(folder, item) for item in private):
                 raise ValueError("A server cannot use a folder with Sovereign's own data or program in it.")
+        if any(_inside(server.program, folder) for folder in server.writable):
+            raise ValueError("A server cannot write to the folder of its own program.")
 
     def _server(self, name: str) -> Server | None:
         return next((server for server in self.list() if server.name == name), None)
@@ -381,7 +392,7 @@ _SELECT_TOOL = "SELECT server, name, definition, annotations, seen, capabilities
 
 def _server(row: tuple) -> Server:
     name, spec, approved, reason = row
-    spec = {key: value if key == "program" else tuple(value) for key, value in json.loads(spec).items()}
+    spec = {key: tuple(value) if isinstance(value, list) else value for key, value in json.loads(spec).items()}
     return Server(name, **spec, approved=bool(approved), reason=reason)
 
 
@@ -396,23 +407,70 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode("ascii")).hexdigest()
 
 
-def _hash_files(server: Server) -> dict[str, str]:
+def _hash_files(server: Server) -> tuple[dict[str, str], tuple[str, ...]]:
     """
-    The program, and every argument that names a file, also as --option=file. A relative one is looked up where the
-    program will run. A file that appears later changes the result as well.
+    The program, every argument that names a file, also as --option=file, and the whole folder of each such file. A
+    relative one is looked up where the program will run. Files in writable folders are data that changes all the
+    time, so they are left out with a warning.
     """
-    folder = os.path.dirname(server.program)
-    files = [server.program]
+    hashes, warnings = {server.program: _hash_file(server.program)}, []
     for argument in server.args:
         for text in (argument, argument.partition("=")[2]):
-            path = os.path.join(folder, text)
-            if text and os.path.isfile(path):
-                files.append(os.path.normpath(path))
-    hashes = {}
-    for path in files:
-        with open(path, "rb") as file:
-            hashes[path] = hashlib.file_digest(file, "sha256").hexdigest()
-    return hashes
+            path = os.path.normpath(os.path.join(os.path.dirname(server.program), text))
+            if not text or not os.path.isfile(path):
+                continue
+            if any(_inside(path, folder) for folder in server.writable):
+                warnings.append(f"{path} is in a folder the server may write to. Changes to it are not noticed.")
+                continue
+            hashes[path] = _hash_file(path)
+            folder = os.path.join(os.path.dirname(path), "")
+            if folder not in hashes:
+                hashes[folder] = _hash_folder(folder, server.writable)
+    if len(hashes) == 1:
+        warnings.append("No script file is named in the arguments, so only the program itself is checked for changes.")
+    return hashes, tuple(warnings)
+
+
+def _hash_file(path: str) -> str:
+    with open(path, "rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _hash_folder(folder: str, writable: Iterable[str]) -> str:
+    """One hash for the names and contents of everything below. A linked folder counts as the place it leads to."""
+    top = os.path.realpath(folder)
+    entries: dict[str, str] = {}
+    size = 0
+
+    def fail(error: OSError) -> None:
+        raise error  # os.walk would skip a folder it cannot read
+
+    for here, folders, files in os.walk(top, onerror=fail):
+        for name in list(folders):
+            path = os.path.join(here, name)
+            leads_to = os.path.realpath(path)
+            if any(_inside(path, item) for item in writable):
+                folders.remove(name)
+            elif leads_to != path:  # a symbolic link or a Windows junction
+                entries[path] = f"-> {leads_to}"
+                folders.remove(name)
+            else:
+                entries[path] = "folder"
+        for name in files:
+            path = os.path.join(here, name)
+            if not os.path.isfile(path):  # a broken link, or a pipe that would never end
+                entries[path] = "not a file"
+                continue
+            size += os.path.getsize(path)
+            if len(entries) >= MAX_FILES or size > MAX_FOLDER_BYTES:
+                raise ValueError(f"The folder {folder} is too big to check for changes. "
+                                 "Put the server in a folder of its own.")
+            entries[path] = _hash_file(path)
+    return _digest({os.path.relpath(path, top): value for path, value in entries.items()})
+
+
+def _inside(path: str, folder: str) -> bool:
+    return Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder))
 
 
 def _overlap(one: str, other: str) -> bool:

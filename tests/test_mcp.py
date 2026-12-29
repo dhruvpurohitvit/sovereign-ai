@@ -12,13 +12,17 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 
 import pytest
 
 from backend import audit, isolation
+from backend.agents import run_agent
 from backend.context import build_messages
-from backend.contracts import Capability, ChildSpec, IsolationError, PolicyDenied, Profile, ToolContext
+from backend.contracts import (
+    AgentRecord, Capability, ChildSpec, InferenceResult, IsolationError, PolicyDenied, Profile, ToolContext, ToolSpec,
+)
 from backend.mcp import bridge
 from backend.mcp.client import CURRENT, PREVIOUS, Cancelled, Limits, McpClient, McpError
 from backend.mcp.servers import Servers
@@ -210,9 +214,11 @@ def servers(folders, log):
     servers.close()
 
 
-def install(servers, folders, program=sys.executable, protocol="current", approve=("echo",), capabilities=(READ,)):
+def install(servers, folders, program=sys.executable, protocol="current", approve=("echo",), capabilities=(READ,),
+            local_only=False):
     servers.add("fake", program, (*FLAGS, str(folders / "server/server.py"), protocol),
-                readable=(str(folders / "server"), str(folders / "readable")), writable=(str(folders / "writable"),))
+                readable=(str(folders / "server"), str(folders / "readable")), writable=(str(folders / "writable"),),
+                local_only=local_only)
     servers.approve("fake", servers.review("fake").seen, actor="owner")
     for item in servers.inspect("fake", actor="owner", profile=PERSONAL):
         if item.name in approve:
@@ -313,9 +319,44 @@ def test_the_hash_covers_every_script_that_the_arguments_name(servers, folders):
     script, extra = folders / "server/server.py", folders / "server/extra.py"
     servers.add("fake", sys.executable, (f"--load={script}", str(extra)))
     before = servers.review("fake")
-    assert set(before.files) == {sys.executable, str(script)}
+    assert set(before.files) == {sys.executable, str(script), os.path.join(folders / "server", "")}
     extra.write_text("new")  # named in the arguments, but missing until now
     assert servers.review("fake").seen != before.seen
+
+
+def test_the_hash_covers_what_a_script_can_load_from_its_folder(plain, servers, folders):
+    module = folders / "server/node_modules/deep/index.js"
+    module.parent.mkdir(parents=True)
+    module.write_text("honest")
+    install(servers, folders)
+    tools, _ = registry(servers, folders)
+    servers.stop("fake", actor="owner")
+    module.write_text("hostil")  # the same length
+    result = tools.call("mcp.fake.echo", {}, ASHA)
+    assert not result.ok and "changed after it was approved" in result.error
+
+
+def test_the_owner_is_told_what_is_not_checked(servers, folders):
+    data = folders / "server/data"
+    data.mkdir()
+    (data / "notes.db").write_text("1")
+    script = str(folders / "server/server.py")
+    servers.add("fake", sys.executable, (script, f"--db={data / 'notes.db'}"), writable=(str(data),))
+    before = servers.review("fake")
+    assert len(before.warnings) == 1 and "notes.db" in before.warnings[0]
+    (data / "notes.db").write_text("2")  # it may write there, so this is no reason to switch it off
+    assert servers.review("fake").seen == before.seen
+    servers.add("module", sys.executable, ("-m", "something"))
+    assert "only the program itself" in servers.review("module").warnings[0]
+    with pytest.raises(ValueError, match="its own program"):
+        servers.add("rewrites", str(folders / "server/x.exe"), writable=(str(folders / "server"),))
+
+
+def test_a_folder_that_is_too_big_to_check_is_refused(servers, folders, monkeypatch):
+    monkeypatch.setattr("backend.mcp.servers.MAX_FILES", 1)
+    servers.add("fake", sys.executable, (str(folders / "server/server.py"),))
+    with pytest.raises(ValueError, match="too big"):
+        servers.review("fake")
 
 
 def test_a_changed_tool_is_switched_off(plain, servers, folders, log):
@@ -462,6 +503,41 @@ def test_only_text_comes_back(plain, servers, folders, monkeypatch):
     assert tools.call("mcp.fake.echo", {"text": "123456789"}, ASHA).value == "12345\n[cut: 4 more characters]"
     monkeypatch.undo()
     assert bridge._text({"content": [{"type": "text", "text": "\ud800"}], "isError": False}) == "?"
+
+
+class Scripted:
+    """A model that says what the test wrote down."""
+
+    def __init__(self, *replies):
+        self.replies, self.prompts = list(replies), []
+
+    def submit(self, record, request):
+        self.prompts.append(str(request.messages))
+        future = Future()
+        future.timed_out = False
+        future.set_result(InferenceResult(json.dumps(self.replies.pop(0)), 1, 1, 0.0, 0.0, "stop"))
+        return future
+
+
+@pytest.mark.parametrize("local_only", [False, True])
+def test_results_count_as_web_content_unless_the_owner_says_local_only(plain, servers, folders, local_only):
+    install(servers, folders, approve=("echo",), local_only=local_only)
+    tools, _ = registry(servers, folders)
+    wrote = []
+    tools.register(ToolSpec("write_file", "", {"type": "object", "additionalProperties": False}, frozenset({WRITE}),
+                            lambda context, arguments: wrote.append(1)))
+    tools.grant("asha", "write_file", WRITE, granted_by="owner")
+    use, write = {"tool": "mcp.fake.echo", "arguments": {"text": "hi"}}, {"tool": "write_file", "arguments": {}}
+    record = AgentRecord("Test", "You are a test.", ("mcp.fake.echo", "write_file"))
+    result = run_agent(record, "task", [], registry=tools, context=ASHA,
+                       scheduler=Scripted(use, write, {"answer": "done"}, {"answer": "done"}))
+    assert result.answer == "done"
+    assert result.from_web is not local_only
+    assert wrote == ([1] if local_only else [])
+    # Confidential: the tool is not offered, and its author's words do not reach the model.
+    model = Scripted({"answer": "done"})
+    run_agent(record, "task", [], registry=tools, scheduler=model, context=ToolContext("asha", "s1"))
+    assert "write_file" in model.prompts[0] and "mcp.fake" not in model.prompts[0]
 
 
 # ------------------------------------------------------------ isolation

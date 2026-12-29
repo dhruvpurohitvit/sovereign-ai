@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from backend.contracts import SchemaInvalid, ToolContext, ToolSpec
@@ -31,36 +32,41 @@ _LISTS = {"allOf", "anyOf", "oneOf", "prefixItems"}
 _LEFT_OUT = {"image": "an image", "audio": "a sound", "resource": "an embedded file", "resource_link": "a link"}
 
 
+@dataclass(frozen=True)
+class McpToolSpec(ToolSpec):
+    local_only: bool = False  # the owner's word that no text from strangers comes back; agents.py asks for it
+
+
 def register_tools(registry: Registry, servers: Servers) -> dict[str, str]:
     """
     Register every approved tool. Returns the ones that stay off, with the reason. The Registry cannot replace a tool:
     after an approval changed, build a new one. Until then the old entry refuses to run.
     """
     refused = {}
-    running = {server.name for server in servers.list() if server.approved}
+    approved = {server.name: server for server in servers.list() if server.approved}
     for tool in servers.tools():
         name = f"mcp.{tool.server}.{tool.name}"
         if not tool.capabilities:
             refused[name] = tool.reason
-        elif tool.server not in running:
+        elif tool.server not in approved:
             refused[name] = "Its server is off."
         else:
             try:
-                registry.register(tool_spec(servers, tool))
+                registry.register(tool_spec(servers, tool, approved[tool.server].local_only))
             except (SchemaInvalid, ValueError) as error:
                 refused[name] = _plain(str(error), 200)
     return refused
 
 
-def tool_spec(servers: Servers, tool: Tool) -> ToolSpec:
+def tool_spec(servers: Servers, tool: Tool, local_only: bool = False) -> McpToolSpec:
     def handler(context: ToolContext, arguments: dict) -> str:
         return _text(servers.call(tool, arguments, actor=context.actor, profile=context.profile))
 
     schema = _schema(tool.schema)
     # Most servers leave this out, and the Registry insists on it. Adding it only forbids more.
     schema.setdefault("additionalProperties", False)
-    return ToolSpec(f"mcp.{tool.server}.{tool.name}", _plain(tool.description, MAX_DESCRIPTION), schema,
-                    tool.capabilities, handler, output_tainted=True)
+    return McpToolSpec(f"mcp.{tool.server}.{tool.name}", _plain(tool.description, MAX_DESCRIPTION), schema,
+                       tool.capabilities, handler, output_tainted=True, local_only=local_only)
 
 
 def _schema(schema: Any) -> Any:
