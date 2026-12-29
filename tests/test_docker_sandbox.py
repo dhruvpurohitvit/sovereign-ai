@@ -108,6 +108,9 @@ def test_every_language_gets_all_the_limits(docker, language):
     assert any(limit.startswith("nofile=") for limit in option(call, "--ulimit"))
     (volume,) = option(call, "--volume")
     assert volume.endswith(":/workspace:ro")
+    # Docker copies the proxies of the user's config.json, passwords included, unless the variable is already set.
+    for kind in ("HTTP", "HTTPS", "FTP", "NO", "ALL"):
+        assert {f"{kind}_PROXY=", f"{kind.lower()}_proxy="} <= set(option(call, "--env"))
     folders = [folder.split(":")[0] for folder in option(call, "--tmpfs")]
     assert folders == (["/tmp", "/build"] if language in ("java", "c", "cpp") else ["/tmp"])
     assert all("size=64m" in folder for folder in option(call, "--tmpfs"))
