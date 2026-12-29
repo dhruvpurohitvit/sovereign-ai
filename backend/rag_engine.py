@@ -6,6 +6,7 @@ Everything is read from local disk. Each function takes the owner and does nothi
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import os
 import threading
@@ -43,6 +44,17 @@ def _one_document(owner: str, path: str) -> dict:
     return {"$and": [{"owner": owner}, {"file_path": path}]}
 
 
+def _decode(data: bytes) -> str:
+    """UTF-8, or what Windows programs write: UTF-16 with its mark at the start, or single bytes of cp1252."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "ignore")
+    return data.decode("utf-8-sig", "sovereign.cp1252")
+
+
+codecs.register_error("sovereign.cp1252", lambda error: (
+    error.object[error.start:error.end].decode("cp1252", "ignore"), error.end))
+
+
 def _search_text(file_name: str, text: str) -> str:
     """What both searches see. People name the document in their question, so its name belongs to each passage."""
     return f"{os.path.splitext(file_name)[0]}\n{text}"
@@ -73,8 +85,8 @@ class LocalRAGEngine:
         """The text of a file. Pages of a PDF are separated by PAGE_BREAK."""
         extension = os.path.splitext(file_path)[1].lower()
         if extension in (".txt", ".md"):
-            with open(file_path, encoding="utf-8-sig", errors="ignore") as file:
-                return file.read().replace(PAGE_BREAK, "\n")
+            with open(file_path, "rb") as file:
+                return "\n".join(_decode(file.read()).splitlines()).replace(PAGE_BREAK, "\n")
         if extension == ".pdf":
             pages = [(page.extract_text() or "").replace(PAGE_BREAK, "\n") for page in PdfReader(file_path).pages]
             # Broken fonts can give half characters, which no database can store.

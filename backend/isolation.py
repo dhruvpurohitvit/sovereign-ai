@@ -97,6 +97,8 @@ def prove(spec: ChildSpec) -> None:
 
 
 def _check(spec: ChildSpec) -> None:
+    from backend import audit
+
     if sys.platform not in ("win32", "linux"):
         raise IsolationError(f"{spec.name} was not started: programs cannot be cut off from the network on this system")
     texts = (spec.program, spec.cwd or "", *spec.args, *spec.env, *spec.env.values())
@@ -114,6 +116,8 @@ def _check(spec: ChildSpec) -> None:
         real = Path(os.path.realpath(folder))
         if real == Path(real.anchor) or Path.home().resolve().is_relative_to(real):
             raise IsolationError(f"{spec.name} was not started: {folder!r} is far more than one program should see")
+        if audit.path().parent.resolve().is_relative_to(real):
+            raise IsolationError(f"{spec.name} was not started: {folder!r} holds Sovereign's accounts and audit log")
         if write and _is_system_folder(str(real)):
             raise IsolationError(f"{spec.name} was not started: {folder!r} belongs to the system and stays read-only")
         # Sockets in here lead out: whoever can talk to Docker or systemd can start a program with a network.
