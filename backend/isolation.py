@@ -271,7 +271,6 @@ if sys.platform == "win32":
     _HANDLE_LIST, _SECURITY_CAPABILITIES, _JOB_LIST = 0x00020002, 0x00020009, 0x0002000D
     _EXTENDED_STARTUPINFO, _UNICODE_ENVIRONMENT, _NO_WINDOW = 0x00080000, 0x00000400, 0x08000000
     _KILL_ON_JOB_CLOSE, _EXTENDED_LIMITS = 0x2000, 9
-    _acl_lock = threading.Lock()  # icacls reads, changes and writes: two at once would lose one change
 
     class _SecurityCapabilities(ctypes.Structure):
         _fields_ = [("sid", ctypes.c_void_p), ("capabilities", ctypes.c_void_p),
@@ -295,6 +294,9 @@ if sys.platform == "win32":
 
     _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     _kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    _kernel32.CreateMutexW.restype = wintypes.HANDLE
+    _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
     _kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     _kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -328,10 +330,28 @@ def _system_root() -> str:
     return os.environ.get("SystemRoot", r"C:\Windows")
 
 
+@contextlib.contextmanager
+def _acl_lock():
+    """
+    icacls reads, changes and writes: two at once would lose one change. So one at a time for all threads and all
+    Sovereign processes of this sign-in. Windows frees the lock when its holder dies.
+    """
+    mutex = _must(_kernel32.CreateMutexW(None, False, "Local\\Sovereign AI folder permissions"), "make a lock")
+    try:
+        if _kernel32.WaitForSingleObject(mutex, 120_000) not in (0, 0x80):  # 0x80: its last holder died
+            raise IsolationError("Another Sovereign is still changing who may use a folder")
+        try:
+            yield
+        finally:
+            _kernel32.ReleaseMutex(mutex)
+    finally:
+        _kernel32.CloseHandle(mutex)
+
+
 def _icacls(folder: str, *change: str) -> None:
     from backend import egress
 
-    with _acl_lock:
+    with _acl_lock():
         result = egress.run([os.path.join(_system_root(), "System32", "icacls.exe"), folder, *change, "/Q"],
                             stdin=subprocess.DEVNULL, capture_output=True, check=False, creationflags=_NO_WINDOW)
     if result.returncode:
