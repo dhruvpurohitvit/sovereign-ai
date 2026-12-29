@@ -11,7 +11,7 @@ import pytest
 
 from backend import api, audit, auth, backup, desktop, desktop_agent, desktop_windows, egress, isolation, proof
 from backend.contracts import PolicyDenied
-from backend.db import db
+from backend.db import db, delete_session_rows
 from backend.jobs import JobCancelled, JobQueue
 from backend.tools import docker_sandbox
 from test_chat_agents import MEMBER, OWNER, new_chat, world  # noqa: F401
@@ -106,6 +106,8 @@ def test_signing_in_deletes_no_chat_however_old(world):  # noqa: F811
     with db.get_connection() as connection:
         connection.execute("UPDATE sessions SET created_at = '2020-01-01' WHERE session_id = ?", (session_id,))
     assert auth.authenticate(OWNER, PASSWORD) and db.session_exists(session_id)
+    with db._writing() as connection:  # other tests count old chats
+        delete_session_rows(connection, session_id)
 
 
 @pytest.mark.parametrize(("host", "local"), [
