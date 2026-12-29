@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
+from backend import store
 from backend.logger import get_logger
 
 TERMINAL_STATUSES = {"done", "error", "cancelled"}
@@ -49,6 +50,33 @@ Handler = Callable[[dict, Callable[[str, str], None]], dict]
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS jobs (
+            job_id       TEXT PRIMARY KEY,
+            user_id      TEXT NOT NULL,
+            session_id   TEXT NOT NULL,
+            status       TEXT NOT NULL,
+            prompt       TEXT NOT NULL,
+            params_json  TEXT NOT NULL,
+            file_name    TEXT,
+            stage        TEXT,
+            events_json  TEXT NOT NULL DEFAULT '[]',
+            result_json  TEXT,
+            error        TEXT,
+            created_at   TEXT NOT NULL,
+            started_at   TEXT,
+            finished_at  TEXT
+        )
+        """
+    )
+    connection.execute("CREATE INDEX IF NOT EXISTS jobs_user_created ON jobs(user_id, created_at)")
+    if "lane" not in store.columns(connection, "jobs"):
+        connection.execute("ALTER TABLE jobs ADD COLUMN lane TEXT NOT NULL DEFAULT 'host'")
+    connection.execute("CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, created_at)")
 
 
 class JobCancelled(Exception):
@@ -98,37 +126,11 @@ class JobQueue:
     # ------------------------------------------------------------------ storage
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.db_path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        return connection
+        return store.connect(self.db_path)
 
     def _init_db(self) -> None:
         with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS jobs (
-                    job_id       TEXT PRIMARY KEY,
-                    user_id      TEXT NOT NULL,
-                    session_id   TEXT NOT NULL,
-                    status       TEXT NOT NULL,
-                    prompt       TEXT NOT NULL,
-                    params_json  TEXT NOT NULL,
-                    file_name    TEXT,
-                    stage        TEXT,
-                    events_json  TEXT NOT NULL DEFAULT '[]',
-                    result_json  TEXT,
-                    error        TEXT,
-                    created_at   TEXT NOT NULL,
-                    started_at   TEXT,
-                    finished_at  TEXT
-                )
-                """
-            )
-            connection.execute("CREATE INDEX IF NOT EXISTS jobs_user_created ON jobs(user_id, created_at)")
-            columns = {row[1] for row in connection.execute("PRAGMA table_info(jobs)")}
-            if "lane" not in columns:
-                connection.execute("ALTER TABLE jobs ADD COLUMN lane TEXT NOT NULL DEFAULT 'host'")
-            connection.execute("CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, created_at)")
+            create_tables(connection)
 
     def _update(self, job_id: str, **fields: Any) -> None:
         columns = ", ".join(f"{name} = ?" for name in fields)

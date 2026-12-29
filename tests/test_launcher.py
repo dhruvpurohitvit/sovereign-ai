@@ -181,9 +181,9 @@ def test_docker_images_come_by_digest_and_only_when_docker_runs(monkeypatch):
     monkeypatch.setattr(sovereign, "say", said.append)
     for missing in ("not installed", "not running"):
         with pytest.raises(SystemExit):
-            sovereign.get_docker_images()
+            sovereign.get_docker_images([])
         assert missing in said[-1] and pulled == []
         monkeypatch.setattr(sovereign.shutil, "which", lambda name: "docker")
     state["code"] = 0
-    sovereign.get_docker_images()
+    sovereign.get_docker_images([])
     assert pulled and all(command[:2] == ["docker", "pull"] and "@sha256:" in command[2] for command in pulled)

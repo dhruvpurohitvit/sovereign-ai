@@ -13,11 +13,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from backend import audit, rag_engine, retention, workspace
+from backend import audit, rag_engine, retention, store, workspace
 from backend.contracts import AuditUnavailable
 from backend.db import DatabaseManager
 from backend.jobs import JobQueue
 
+sqlite_only = pytest.mark.skipif(store.postgres is not None, reason="about the SQLite file")
 NOTHING = {"chats": 0, "uploads": 0, "generated": 0, "jobs": 0}
 
 
@@ -41,6 +42,9 @@ class World:
     def __init__(self, folder: Path):
         self.db = DatabaseManager(str(folder / "test.db"))
         self.queue = JobQueue(self.db.db_path, handler=None)
+        if store.postgres:  # sql() may break the rule that a message has a chat, as it may in SQLite
+            for table in ("messages", "artifacts"):
+                self.sql(f"ALTER TABLE {table} DROP CONSTRAINT {table}_session_id_fkey")
         self.workspace = folder / "workspace"
         self.workspace.mkdir()
         self.index = rag_engine.LocalRAGEngine(str(folder / "chroma_db"), str(folder))
@@ -51,7 +55,7 @@ class World:
         return sorted(Path(path).parent.name.removeprefix("session_") for path in paths)
 
     def sql(self, statement, *values):
-        with closing(sqlite3.connect(self.db.db_path)) as connection, connection:
+        with closing(store.connect(self.db.db_path)) as connection, connection:
             return connection.execute(statement, values).fetchall()
 
     def chat(self, name, days_old, owner="anna"):
@@ -198,7 +202,8 @@ def test_an_unreadable_or_missing_date_keeps_the_item(world):
 
 def test_jobs_whose_chat_is_gone_still_expire(world):
     world.chat("gone", 40)
-    world.db.cleanup_expired_sessions("anna", 1)
+    with world.db._writing() as connection:
+        retention.delete_session_rows(connection, "gone")
     assert purge_after(jobs=30) == NOTHING | {"jobs": 1}
 
 
@@ -230,7 +235,6 @@ def test_nothing_outside_the_workspace_is_touched(world, tmp_path):
     (outside / "private.txt").write_text("mine")
     for name in ("a/../../session_x", "..", "x.", "x:y"):
         world.chat("tmp", 40)
-        world.sql("PRAGMA foreign_keys = OFF")
         for table in ("sessions", "messages", "artifacts", "jobs"):
             world.sql(f"UPDATE {table} SET session_id = ? WHERE session_id = 'tmp'", name)
     world.db.create_session_with_id("ok", "anna")
@@ -337,6 +341,7 @@ def test_nothing_is_deleted_when_the_audit_log_cannot_be_written(world, monkeypa
     assert world.db.session_exists("old") and world.files("old") == ["report.txt", "slides.pptx"]
 
 
+@sqlite_only
 def test_deleted_text_is_gone_from_the_database_files(world):
     world.chat("old", 40)
     assert retention.set_days({"chats": 30}, actor="owner")
@@ -345,6 +350,7 @@ def test_deleted_text_is_gone_from_the_database_files(world):
         assert b"text of old" not in file.read_bytes()
 
 
+@sqlite_only
 def test_a_reader_only_prevents_the_rebuild(world, monkeypatch):
     monkeypatch.setattr("backend.db.LOCK_SECONDS", 0.2)
     world.chat("old", 40)

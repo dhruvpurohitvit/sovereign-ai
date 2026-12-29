@@ -137,7 +137,7 @@ Files, data flow and how to add something: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Windows UI Automation | The interface screen readers use | Presses real buttons by name, without taking over the mouse | `backend/desktop_windows.py` |
 | pytest, GitHub Actions | Run the tests | On clean Windows and Linux machines at every push | `tests/` |
 
-**Why not PostgreSQL yet?** It is a separate server that every laptop would have to install and look after. It is planned as an option:
+**Why is PostgreSQL not the default?** It is a separate server that every laptop would have to install and look after. Whoever wants it switches it on:
 [BASIC_AND_FULL.md](BASIC_AND_FULL.md).
 
 ## 8. How we worked
@@ -180,7 +180,6 @@ Notepad, Spotify and the separate Chrome, backups, the Proof page.
 
 - Talking to it and hearing answers.
 - Web search inside the chat, until a search provider and a safe way to confine it are chosen.
-- PostgreSQL, and a one-button Docker set-up.
 - Encryption of the data on the disk. Turn on BitLocker or FileVault meanwhile.
 - A licence. Until one is chosen, others may read the code but not reuse it.
 - These phases in the `main` branch: they wait in open pull requests. [SETUP.md](SETUP.md#which-version-do-i-get) says how to get them.

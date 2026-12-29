@@ -31,6 +31,7 @@ A **test** has a right answer and passes or fails. An **evaluation** gives a sco
 | Attacks on Python | `test_attack_suite`, `sandbox_attacks/`, `test_docker_sandbox`, `test_routes_sandbox` | Endless loops, memory bombs, reading files, network and becoming administrator all fail |
 | Accounts and roles | `test_sharing`, `test_roles`, `test_pairing_and_models`, `test_session_ids` | A guest cannot reach owner pages, codes work once, a chat id cannot name another folder |
 | Documents | `test_retrieval`, `test_context`, `test_table_titles` | Search finds the passage, never another person's, and a document cannot close its own marking |
+| Database and Set-up page | `test_db`, `test_move`, `test_setup_page` | Every row arrives in PostgreSQL and comes back, nothing is lost when someone writes meanwhile, and only this computer may connect |
 | Tables | `test_data_query` | Questions become queries that can only read |
 | Agents and tools | `test_agents*`, `test_chat_agents`, `test_registry`, `test_policy`, `test_scheduler` | No permission, no tool. The order in the queue is fair |
 | The first agent's behaviour | `test_agent_*` | The rewritten program does what the old one did |

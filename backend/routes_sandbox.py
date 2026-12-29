@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from backend import audit
+from backend import audit, store
 from backend.contracts import AuditUnavailable, PolicyDenied, Profile, ToolContext
 from backend.db import DEFAULT_DB_PATH, db
 from backend.tools import chat_tools
@@ -41,12 +41,16 @@ class Violation(BaseModel):
 
 
 def _connect() -> closing[sqlite3.Connection]:
-    return closing(sqlite3.connect(DEFAULT_DB_PATH, timeout=30, isolation_level=None))  # each statement is saved
+    return closing(store.connect(DEFAULT_DB_PATH, each_saved=True))  # each statement is saved
+
+
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS sandbox_blocks (username TEXT PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL)")
 
 
 with _connect() as _connection:
-    _connection.execute(
-        "CREATE TABLE IF NOT EXISTS sandbox_blocks (username TEXT PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL)")
+    create_tables(_connection)
 
 
 def _state(username: str) -> dict:
@@ -108,7 +112,7 @@ def report_violation(body: Violation, request: Request):
     username = request.state.user["username"]
     with _connect() as connection:
         blocked_now = connection.execute(
-            "INSERT OR IGNORE INTO sandbox_blocks VALUES (?, ?, ?)",
+            "INSERT INTO sandbox_blocks VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
             (username, body.reason, datetime.now(timezone.utc).isoformat()),
         ).rowcount
     if blocked_now:

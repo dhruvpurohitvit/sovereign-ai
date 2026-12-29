@@ -68,6 +68,8 @@ an operating-system rule closes that (decision 3 in the roadmap).
 | Ollama on Linux and macOS | **Not isolated** | read |
 | Ollama desktop app, no longer used by Sovereign on Windows | **Held a connection to 185.199.110.133:443 (GitHub) while idle.** Its log shows an hourly update check | tested |
 | `ollama pull` | On Windows a temporary, unblocked Ollama that is stopped afterwards. Logged with the model name when started from the Model hub | tested |
+| PostgreSQL | Only on this computer, by a connector in plain Python that the firewall sees. A password or link is accepted only from this computer | tested |
+| Docker Desktop | Opened after the owner switched it on (`egress.open_docker`, logged). Never stopped or reset | tested with a stand-in |
 | `docker run` | No longer downloads a missing image (`--pull never`); containers have no network | tested |
 
 Programs start only through `egress.run` (Docker, the host's Ollama commands), `backend/isolation.py` (without network), the web search helper, and `egress.open_app` (apps the owner allowed). Docker,
@@ -162,12 +164,12 @@ A tool's description or output can contain instructions, and an update can chang
 **Not covered:** modules loaded from outside the script's folder (`python -m name`, a global `node_modules`), libraries beside the
 program itself, and files in folders the server may write to. The page warns about them. The script folder is hashed at each start,
 not while the server runs. Which capability a tool needs is the owner's judgement: a server with a writable folder can write there
-from any of its tools. The emergency stop does not end Docker runs or Ollama.
+from any of its tools. The emergency stop ends Docker runs, but not Docker itself or Ollama.
 
 ### 6. Sandbox escape
 
 **Docker** runs have no network, no capabilities, a user without rights, a read-only file system, limits on memory, processor time,
-processes and output, and images pinned to a digest that are never downloaded by themselves. The attack suite in `tests/sandbox_attacks/`
+processes and output, and images pinned to a digest that are downloaded only after the owner's click. Every run is in the audit log before it starts. The attack suite in `tests/sandbox_attacks/`
 runs in CI on Linux. A fault in Docker or the system kernel would still get out.
 
 **Python in the browser** runs in a worker inside a sandboxed frame without an address of its own. A breach stops it, is logged, and blocks
@@ -181,8 +183,7 @@ of the files of its own chat, never of another chat or user (tested). It has no 
 Retrieval filters by owner and returns nothing when the owner is missing. The baseline tests this directly.
 Gaps:
 
-- The owner's retention page also removes indexed text and job records (tested). The older clean-up at sign-in, which deletes chats
-  that were started more than 30 days ago, **does not** (read).
+- The owner's retention page also removes indexed text and job records (tested). Nothing else deletes chats by age.
 - Behind Tailscale Funnel every visitor appears as 127.0.0.1, so the limit on wrong invite and pairing codes is
   shared: one visitor's mistakes can lock out everyone (read).
 

@@ -43,7 +43,7 @@ from typing import BinaryIO, Iterator
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from backend import audit, workspace
+from backend import audit, move, store, workspace
 from backend.db import MIGRATIONS, db
 from backend.retention import TABLES_FILE
 
@@ -190,8 +190,11 @@ def _add_database(out: _Writer, name: str, path: Path) -> None:
     """A copy made by SQLite itself: complete transactions only, while others go on writing."""
     copy = _data_folder() / f"backup-{secrets.token_hex(8)}.tmp"
     try:
-        with closing(sqlite3.connect(path, timeout=30)) as source, closing(sqlite3.connect(copy)) as target:
-            source.backup(target)
+        if name == "database.db" and store.in_postgres(str(path)):
+            move.export(copy)
+        else:
+            with closing(sqlite3.connect(path, timeout=30)) as source, closing(sqlite3.connect(copy)) as target:
+                source.backup(target)
         _add_file(out, name, copy)
     finally:
         copy.unlink(missing_ok=True)
@@ -273,7 +276,7 @@ def create(path: str | Path, passphrase: str, *, actor: str = "owner") -> int:
         except BaseException:
             part.unlink(missing_ok=True)
             raise
-    except (OSError, sqlite3.Error) as error:
+    except (OSError, sqlite3.Error, move.MoveError) as error:
         raise BackupError(f"The backup could not be written: {_reason(error)}") from error
     return path.stat().st_size
 
@@ -380,7 +383,7 @@ def activate(folder: str | Path, *, actor: str = "owner") -> Path:
             unfinished.unlink()
     except TimeoutError:
         raise BackupError("Sovereign is still running. Stop it first, then try again.") from None
-    except (OSError, sqlite3.Error) as error:
+    except (OSError, sqlite3.Error, move.MoveError) as error:
         raise BackupError(f"Nothing was replaced, a file could not be moved: {_reason(error)}") from error
     audit.record("backup.restore", actor=actor, outcome="info", target=folder.name,
                  reason=f"In use now. The data from before is in {before.name}")
@@ -394,7 +397,7 @@ def _replace(folder: Path, live: dict[str, Path]) -> Path:
     moving = folder / AUDIT_MOVING
     stage = moving.read_text() if moving.exists() else ""
 
-    def move(source: Path, target: Path) -> None:
+    def put(source: Path, target: Path) -> None:
         if source.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             source.rename(target)
@@ -404,27 +407,32 @@ def _replace(folder: Path, live: dict[str, Path]) -> Path:
         for name in ("index", "workspace"):
             if (folder / name).exists():  # missing: an earlier attempt that was interrupted has done it
                 if live[name].exists():
-                    move(live[name], before / name)
+                    put(live[name], before / name)
                 else:
                     (before / name).mkdir()  # so that undoing the restore empties it again
-                move(folder / name, live[name])
+                put(folder / name, live[name])
         if stage or not _live_log_continues(folder / "audit"):
             if stage != "new":
                 moving.write_text("old")
                 for file in [*audit._segments(), audit.path(), audit.path().with_name("audit.head")]:
-                    move(file, before / "audit" / file.name)
+                    put(file, before / "audit" / file.name)
                 moving.write_text("new")  # from here on, what is in use is already the log from the backup
             for file in sorted((folder / "audit").iterdir()):
-                move(file, live["audit"] / file.name)
+                put(file, live["audit"] / file.name)
             moving.unlink()
         # The database comes last and is replaced in one step. Were it missing for a moment, a server that
         # starts then would offer the owner's account to the first visitor.
         database = Path(db.db_path)
+        if store.in_postgres(str(database)):
+            move.export(before / "database.db")
+            move.load(folder / "database.db")
+            (folder / "database.db").unlink()
+            return before
         if database.exists():
             with suppress(sqlite3.Error), closing(sqlite3.connect(database)) as connection:
                 connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             for ending in ("-wal", "-shm"):  # only left when that failed; they must not meet the new file
-                move(Path(f"{database}{ending}"), before / f"database.db{ending}")
+                put(Path(f"{database}{ending}"), before / f"database.db{ending}")
             shutil.copy2(database, before / "database.db")
         os.replace(folder / "database.db", database)
     except BaseException:

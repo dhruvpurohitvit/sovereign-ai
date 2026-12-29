@@ -1,72 +1,96 @@
-# Next step: Basic and Full set-up
+# The Set-up page: SQLite or PostgreSQL, browser or Docker
 
-**Status: a plan.** Built so far: only the command `sovereign docker`.
+**Status: built (phase 9).** Everything is off until you, the owner, switch it on. You can switch back at any time.
 
 ## In plain words
 
-Two versions of the same app:
+Sovereign needs two things from your computer: a place for your chats, and a safe box in which code runs. For both there is a simple choice and a bigger one.
 
-| | Basic | Full |
+| | Simple (Basic) | Bigger (Full) |
 |---|---|---|
-| For | One person or a few friends | A team, or people who want everything |
-| Database | SQLite, a file | PostgreSQL, a database server |
-| Python | In the browser | In the browser and in Docker |
-| To install | Nothing extra | Docker Desktop, once, by you |
-| Works today | **Yes** | Docker works, with the command `sovereign docker`. PostgreSQL does not |
+| Database | **SQLite**: one file | **PostgreSQL**: a database program on this computer |
+| Code | **Python in the browser** | **Docker**: Python, JavaScript, Java, C and C++ |
+| To install first | Nothing | PostgreSQL and Docker Desktop, once, by you |
 
-SQLite is a notebook in a drawer: simple, and one person writes at a time. PostgreSQL is an office with a clerk: more to run, and many people can be served at once.
-For one laptop the notebook is not worse, so Basic stays the default and stays supported.
+SQLite is a notebook in a drawer. PostgreSQL is an office with a clerk. For one laptop the notebook is not worse and not slower, so it stays the default.
+Choose PostgreSQL when you already use it, or want its tools for looking after data.
 
-## What the user will see
+## Switch to PostgreSQL, step by step
 
-A new owner page, **Set-up**, with two cards:
+Open Sovereign on the computer it runs on (`http://localhost:8000`), and choose **Set-up**.
 
-1. **Basic**: "Active".
-2. **Full**: a button **Check this computer**. *You see* what is there and what is missing, for example "Docker is not installed" with a link.
-3. **Set up Full**: *you see* the size of the downloads and confirm. Each step gets a tick: images, database, tables, test.
-4. **Switch to PostgreSQL**: Sovereign makes a backup, copies the data, compares the numbers of rows, and restarts.
-5. **Back to Basic**: the same way back.
+1. Press the switch **PostgreSQL**. *You see* a small form.
+2. Type the password you chose when you installed PostgreSQL, **or** paste a server link such as `postgresql://user:password@localhost:5432/database`.
+3. Press **Connect**. *You see* "PostgreSQL is in use now", and how many rows were copied. Nothing has to be restarted, and you stay signed in.
 
-The same in a terminal, one command each:
+What happened behind the button:
+
+1. Sovereign signed in once with your password and made a user and a database only for itself, with a long random password. **Yours is not kept.**
+2. It copied every table while nobody else could write, read every row back and compared it with the original.
+3. Only then it switched. If anything had been different, nothing would have changed.
+
+**Back again:** press the same switch. **The old copy** stays until you press **Delete the old copy**. Do that when you are content, because a chat you delete later is still in the old copy.
+
+## Switch on Docker, step by step
+
+1. Install Docker Desktop yourself, once. It has its own licence question and needs an administrator.
+2. On **Set-up**, press the switch **Docker**. *You see* "Opening Docker". From now on Sovereign opens Docker by itself when code is to run.
+3. Switch on the languages you want. Only those are downloaded:
+
+| Language | Takes about |
+|---|---|
+| Python | 83 MB |
+| JavaScript | 232 MB |
+| Java | 552 MB |
+| C and C++ | 2.1 GB |
+
+4. Ask in the chat, for example "Write and run Python that adds 1 to 10". *You see* the result and the sentence "It ran in Docker on this computer, without network and without your files."
+
+Without Docker, the answer shows Python with a button, and it runs in your browser.
+
+**Is my data safe there?** Each run gets a new box that is thrown away. It has no network, cannot see your files, and has limits on time, memory and output. Every run is written to the
+audit log before it starts; the last ten are shown on the page. The code itself is not written there.
+
+## The same with commands
+
+Stop Sovereign first for `full` and `basic`.
 
 | Command | Does |
 |---|---|
-| `sovereign docker` | **Works today:** checks Docker and fetches the images. Later also the database |
-| `sovereign full` | Everything from `sovereign docker`, then starts the database and switches over |
-| `sovereign basic` | Switches back to SQLite |
+| `python sovereign.py docker python java` | Downloads the boxes for these languages. Without a name: all |
+| `python sovereign.py full` | Boxes for Docker, then asks for the password of PostgreSQL and moves the data |
+| `python sovereign.py basic` | Moves the data back into SQLite |
 
-**What one button cannot do.** Docker Desktop has its own licence question, needs an administrator and often a restart. The user does that part. Everything after it is one button.
+For a server without a screen, `SOVEREIGN_DATABASE_URL` names the PostgreSQL to use. It starts empty: use the page or the commands to bring data along.
 
-## How it will be built
+## For developers
 
-| Step | Work | Finished when |
-|---|---|---|
-| 1 | One module, `backend/store.py`, through which all code reaches the database | No other file opens the app's database itself |
-| 2 | A second version of it for PostgreSQL, chosen by `SOVEREIGN_DATABASE_URL` | The same tests pass on both |
-| 3 | GitHub runs the tests on SQLite **and** PostgreSQL | Green on both |
-| 4 | Copy tool, SQLite to PostgreSQL and back | Row counts and samples agree, and it can be repeated |
-| 5 | A compose file for the database: fixed image digest, reachable from this computer only, random password | The attack tests find no open port on the network |
-| 6 | The page and the commands | Tried on a clean Windows computer |
-
-After this, switching is meant to take a few minutes, most of it download. That is a goal, not a measurement. Building it is much more than a two-minute change, for these reasons:
-
-- **15 files** use SQLite directly today: accounts and chats, jobs, invites, grants, tool servers, allowed apps, retention, backup, web search, remembered queries, keyword search and table queries.
-- They use words only SQLite knows, such as `INSERT OR REPLACE`, `AUTOINCREMENT`, `PRAGMA` and `BEGIN IMMEDIATE`.
-- **Backup** copies a file today. A server needs its own dump and restore.
-
-**What stays on SQLite in both versions:** the throwaway databases for questions about CSV files, because their read-only protection depends on SQLite, and at first the keyword index.
-
-## Rules it must keep
-
-- The database accepts connections from this computer only, with a random password that is not in the code.
-- Images are named by digest and fetched only after a click.
-- Sovereign does not start, stop or reset Docker Desktop.
-- If PostgreSQL is chosen but cannot be reached, the server says so and stops. It never falls back to SQLite in silence, because chats would then lie in two places.
-
-## Decisions for the owner
-
-| Question | Recommendation |
+| Part | Where |
 |---|---|
-| Which connector? The licences differ, and the best-known one (psycopg) is LGPL | One with a BSD, MIT or Apache licence, for example `pg8000` or `asyncpg`. Check the licence again when it is added |
-| Move the document index as well? | Not at first. Chroma works in both versions |
-| May the database image be downloaded? | Yes, once, after a click that shows its size |
+| The one door to the database, for both kinds | `backend/store.py` |
+| Copy, compare, switch, old copy, command line | `backend/move.py` |
+| Where code runs, opening Docker, downloads | `backend/code_runner.py` |
+| Routes and page | `backend/routes_setup.py`, `frontend-react/src/features/setup/` |
+| Tests | `tests/test_move.py`, `tests/test_setup_page.py`, and the database tests a second time on PostgreSQL |
+
+- **Connector:** `pg8000`, BSD-3-Clause. It is written in Python only, so the outbound firewall sees its connections. The better known `psycopg` is LGPL, and its compiled part would pass the firewall unseen.
+- **One writer at a time** is kept on PostgreSQL, with an advisory lock. The code relies on it: what it checked first is still true when it writes. So PostgreSQL does not make writing faster today.
+- **A late writer gets an error.** After a move, triggers in the SQLite file (or a renamed schema in PostgreSQL) refuse changes, so nothing is written where nobody would look.
+- **Backups are the same file for both.** One made with PostgreSQL can be restored with SQLite, and the other way round.
+- **Stay SQLite in both:** the throwaway databases for questions about CSV files, the word index, and `websearch.db`. The document index stays Chroma. Files stay in `workspace/`.
+
+## Rules it keeps
+
+- Only a PostgreSQL **on this computer** is accepted, so chats do not leave it.
+- A password or link is accepted only from this computer itself, never over the network.
+- The link with Sovereign's own password is sealed for your Windows account. On Linux and macOS only your account can read the file.
+- If PostgreSQL is chosen but does not answer, Sovereign waits a minute, says so and stops. It never goes on with SQLite in silence, because chats would then lie in two places.
+- Docker is opened only after you pressed the switch, and never stopped, restarted or reset.
+- Images are named by digest, so nobody can swap them, and downloaded only after your click.
+
+## What it does not do
+
+- It does not install PostgreSQL or Docker for you.
+- On Linux only an administrator can start Docker, so Sovereign asks you to do it.
+- PostgreSQL keeps a journal in which deleted text can stay until it is overwritten. Its administrator can read everything in it. Data on the disk is not encrypted.
+- PostgreSQL cannot store the character with the number zero. It becomes `�`.

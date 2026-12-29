@@ -65,18 +65,9 @@ $env:SOVEREIGN_PROFILE = "personal"; python sovereign.py
 
 This lasts for that window. If Sovereign already runs, stop it first with `python sovereign.py stop`. Everything stays off until you turn it on in the app.
 
-## Optional: Docker
+## Optional: Docker and PostgreSQL
 
-The browser runs Python without Docker. With Docker the server can also run code itself.
-
-1. Install Docker Desktop yourself from docker.com and start it once.
-2. Fetch the images once. There are four: Python, JavaScript, Java and C. Together they are large, and Docker shows the sizes. The server never downloads one by itself:
-
-```powershell
-python sovereign.py docker
-```
-
-A single button for Docker and PostgreSQL is planned: [BASIC_AND_FULL.md](BASIC_AND_FULL.md).
+Neither is needed. Install Docker Desktop or PostgreSQL yourself, then open **Set-up** inside Sovereign and press the switch. Each step, and the same as commands: [BASIC_AND_FULL.md](BASIC_AND_FULL.md).
 
 ## Commands
 
@@ -87,7 +78,9 @@ A single button for Docker and PostgreSQL is planned: [BASIC_AND_FULL.md](BASIC_
 | `python sovereign.py stop` | Stop |
 | `python sovereign.py setup` | Install or update only |
 | `python sovereign.py autostart on` | Start with the computer |
-| `python sovereign.py docker` | Download the boxes in which Docker runs code |
+| `python sovereign.py docker [language ...]` | Download the boxes in which Docker runs code |
+| `python sovereign.py full` | Docker boxes, and all data moved to PostgreSQL |
+| `python sovereign.py basic` | All data back into SQLite |
 | `python sovereign.py code <folder> --agent <program>` | The coding agent, see [CODING_AGENT.md](CODING_AGENT.md) |
 
 All settings are listed in the [README](../README.md#configuration).
@@ -99,7 +92,10 @@ All settings are listed in the [README](../README.md#configuration).
 | Slow answers, one word at a time | The model does not fit the graphics card | Model hub: choose a smaller one |
 | "This program is not isolated", or the model does not start | The firewall rule is missing or Windows Firewall is off | Run `python sovereign.py setup` and approve the question |
 | The phone cannot open the page | Other Wi-Fi, or Python not allowed in private networks | Same Wi-Fi, then allow it in Windows Firewall |
-| "Docker is not running" | Docker is closed or missing | Start Docker, or use **Run in the browser** |
+| "Docker is not available" | Docker is closed or missing | **Set-up**: press **Open Docker now**, or switch Docker off and use the browser |
+| "password authentication failed" for PostgreSQL | Another password was chosen at its installation | Windows: `python scripts/reset_postgres_password.py` sets a new one |
+| "PostgreSQL does not answer" | It is stopped, or uses another port | Start the PostgreSQL service in Windows, or open **Another port** in the form |
+| Sovereign stops at the start and names PostgreSQL | It was chosen, and does not answer | Start PostgreSQL, then Sovereign. Your chats are there, not in the old file |
 | Tools page says an app cannot be allowed | It is on the "never" list | Intended, see [SECURITY.md](SECURITY.md#control-of-apps) |
 | The app list on the Tools page is empty | Profile is Confidential, the switch is off, or the app is closed | Personal profile, switch on, open the app, **Look again** |
 | Forgotten password | There is no mail reset | The owner can delete a member's account. For the owner, only a backup with a known password helps |

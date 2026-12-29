@@ -35,6 +35,14 @@ button:disabled { cursor: wait; opacity: .5; }
 .secondary { color: var(--ink); background: transparent; border: 1px solid #496257; border-radius: 7px; padding: 9px 13px; text-decoration: none; display: inline-block; }
 .text-button { color: var(--orange); background: transparent; }
 .session-label { font-size: 11px; color: var(--muted); display: grid; gap: 7px; border-bottom: 1px solid var(--line); padding-bottom: 21px; }
+.chat-list { display: grid; gap: 4px; padding: 14px 0; max-height: 260px; overflow-y: auto; }
+.chat-list h3 { margin: 0 0 4px; font-size: 14px; }
+.chat-list small { color: var(--muted); }
+.chat-list button { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.chat-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-list button small { flex: none; }
+.chat-list button:hover, .chat-list button[aria-current] { background: var(--panel-light); }
+.chat-list button:disabled { cursor: default; opacity: .6; }
 code { color: #bdd5c5; font-size: 11px; overflow-wrap: anywhere; }
 .control-group { display: grid; gap: 13px; padding: 20px 0; border-bottom: 1px solid var(--line); }
 h3, h2, h1, p { margin: 0; }

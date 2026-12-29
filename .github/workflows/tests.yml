@@ -35,7 +35,19 @@ jobs:
         run: |
           python -c "from backend.tools.docker_sandbox import IMAGES; print(*(f'{tag}@{digest}' for tag, digest in IMAGES.items()), sep='\n')" > images.txt
           xargs -n 1 docker pull --quiet < images.txt
+      - name: Start a PostgreSQL for the tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'only-for-tests'"
+          sudo -u postgres createdb tests
+          echo "SOVEREIGN_TEST_POSTGRES=postgresql://postgres:only-for-tests@localhost:5432/postgres" >> "$GITHUB_ENV"
       - name: Run tests (no GPU or models needed)
         run: python -m pytest tests -q -s
         env:  # an attack test whose tool is missing fails instead of being skipped
           SOVEREIGN_ATTACKS: ${{ runner.os == 'Linux' && 'browser,docker' || 'browser' }}
+      - name: Run what uses the database again, on PostgreSQL
+        if: runner.os == 'Linux'
+        run: python -m pytest -q tests/test_db.py tests/test_jobs.py tests/test_sharing.py tests/test_registry.py tests/test_retention.py tests/test_routes_store.py tests/test_mcp.py tests/test_chat_agents.py tests/test_agents_integration.py tests/test_websearch_approval.py
+        env:
+          SOVEREIGN_DATABASE_URL: postgresql://postgres:only-for-tests@localhost:5432/tests

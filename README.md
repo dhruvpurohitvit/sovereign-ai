@@ -75,15 +75,15 @@ Every change is tested on clean Windows and Linux machines. On a clean Mac only 
 
 It goes into the `Sovereign` folder in your home folder. The AI models are not part of the setup: it asks whether to download the ones that suit your computer, or you can choose your own later in the **Model hub**. Afterwards, type `sovereign` in a new terminal to start it. Run the same line again to update; your chats and files stay.
 
-**Full set-up with Docker (optional).** The line above is all most people need: Python then runs in the browser. To let the server run Python, JavaScript, Java and C in
-closed Docker boxes as well, install Docker Desktop, start it, open a new terminal and type one more line:
+**Full set-up with Docker and PostgreSQL (optional).** The line above is all most people need: data in one SQLite file, and Python in the browser. For more, install Docker Desktop
+and PostgreSQL, then either use the switches on the **Set-up** page inside Sovereign, or stop Sovereign and type one line:
 
 ```powershell
-sovereign docker
+sovereign full
 ```
 
-This command is on the branch `integration` until the pull requests are merged. **PostgreSQL will be part of the same command. It is planned and not there yet:** today
-the app keeps its data in SQLite, with or without Docker. The plan is in [docs/BASIC_AND_FULL.md](docs/BASIC_AND_FULL.md).
+It downloads the closed boxes in which Docker runs Python, JavaScript, Java and C (about 3 GB; `sovereign full python` takes only Python), asks once for the password of PostgreSQL, and moves all
+data there. `sovereign basic` moves it back. Until the pull requests are merged this is on the branch `phase-9-basic-and-full`. How it works, step by step: [docs/BASIC_AND_FULL.md](docs/BASIC_AND_FULL.md).
 
 <details>
 <summary>Without the one-line setup</summary>
@@ -102,7 +102,7 @@ The first run sets up everything and tells you what it is doing:
 | 4 | Installs and starts **Ollama**, which runs the models (offers to install it with winget / Homebrew / the official script). |
 | 5 | Finds the models that fit your GPU and asks whether to download them now (several GB, once). |
 | 6 | Downloads the small document-search model. |
-| 7 | Checks for Docker. Without it, everything works except running code. The server never downloads images itself, so fetch them once with `sovereign docker`. |
+| 7 | Checks for Docker. Without it, everything works except running code. Choose the languages on the **Set-up** page, or fetch them with `sovereign docker`. |
 | 8 | Asks whether friends on other networks should reach you. If yes, it sets up a free Tailscale Funnel address. |
 
 Then it starts Sovereign **in the background** and opens it in its own window. On a fresh install you first **create the owner account** (there is no default password). Windows may ask whether to allow Python on your network; allow it for private networks so phones can connect.
@@ -314,6 +314,7 @@ SOVEREIGN_KEEP_ALIVE=30m                  # unload the model after 30 idle minut
 | `SOVEREIGN_MAX_UPLOAD_MB` | `25` | Largest upload accepted |
 | `AUTH_MAX_FAILED_LOGINS` / `AUTH_LOCKOUT_SECONDS` | `5` / `300` | Lockout after repeated wrong passwords |
 | `SOVEREIGN_DB_PATH` | `storage/app_state.db` | SQLite database for users, sessions and jobs |
+| `SOVEREIGN_DATABASE_URL` | empty | A PostgreSQL on this computer to use instead, for servers without a screen. Otherwise use the Set-up page |
 | `SOVEREIGN_EXPOSE_DOCS` | `false` | Serve the OpenAPI docs at `/docs` |
 | `VLLM_BASE_URL` | (unset) | Use a vLLM server instead of Ollama |
 | `SOVEREIGN_OFFLINE_GUARD` | `1` | The outbound firewall and the Ollama isolation on Windows. `0` turns both off (not recommended) |

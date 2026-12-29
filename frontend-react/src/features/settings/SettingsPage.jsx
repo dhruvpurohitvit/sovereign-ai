@@ -18,7 +18,6 @@ const toPayload = (form) => ({
   default_num_ctx: Number(form.default_num_ctx),
   default_system_prompt: form.default_system_prompt,
   default_landing_page: form.default_landing_page,
-  session_retention_days: Number(form.session_retention_days),
 });
 
 export default function SettingsPage({ onSettingsSaved }) {
