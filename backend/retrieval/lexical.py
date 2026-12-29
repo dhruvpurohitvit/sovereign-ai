@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+import unicodedata
 from typing import Iterable
 
 MAX_TERMS = 64  # a pasted page is not a better query than its first words
@@ -21,8 +22,11 @@ class LexicalIndex:
 
     def __init__(self, passages: Iterable[tuple[str, str]]):
         self._db = sqlite3.connect(":memory:", check_same_thread=False)  # the caller holds a lock
-        self._db.execute("CREATE VIRTUAL TABLE passages USING fts5(id UNINDEXED, body, tokenize='porter unicode61')")
-        self._db.executemany("INSERT INTO passages (id, body) VALUES (?, ?)", passages)
+        # M*: vowel signs belong to the word. Without them, Hindi words fall apart into single letters.
+        self._db.execute("CREATE VIRTUAL TABLE passages USING fts5(id UNINDEXED, body, "
+                         "tokenize=\"porter unicode61 categories 'L* N* Co M*'\")")
+        self._db.executemany("INSERT INTO passages (id, body) VALUES (?, ?)",
+                             ((name, unicodedata.normalize("NFC", body)) for name, body in passages))
         self._size = self._db.execute("SELECT count(*) FROM passages").fetchone()[0]
 
     def search(self, query: str, limit: int) -> dict[str, float]:
@@ -32,8 +36,10 @@ class LexicalIndex:
         Words that occur nowhere count in that highest score. A question that shares only a few common
         words with the documents therefore gets small shares, and the search by meaning decides.
         """
-        # Only letters, digits and _ get through, each word in quotes: no FTS5 operator can be written.
-        terms = [f'"{word}"' for word in dict.fromkeys(re.findall(r"\w+", query.lower()))][:MAX_TERMS]
+        # Only letters, their marks, digits and _ get through, each word in quotes: no FTS5 operator can be written.
+        plain = "".join(char if re.match(r"\w", char) or unicodedata.category(char)[0] == "M" else " "
+                        for char in unicodedata.normalize("NFC", query.lower()))
+        terms = [f'"{word}"' for word in dict.fromkeys(plain.split())][:MAX_TERMS]
         if not terms or not self._size:
             return {}
         highest = 0.0

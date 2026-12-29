@@ -417,10 +417,13 @@ class Sharing:
                 connection.execute("DELETE FROM artifacts WHERE session_id = ?", (session_id,))
             connection.execute("DELETE FROM sessions WHERE user_id = ?", (username,))
             connection.execute("DELETE FROM auth_sessions WHERE username = ?", (username,))
-            try:
-                connection.execute("DELETE FROM jobs WHERE user_id = ?", (username,))
-            except sqlite3.OperationalError:
-                pass
+            # Permissions too: someone who later takes the same name must not inherit them.
+            for table, column in (("jobs", "user_id"), ("tool_grants", "actor")):
+                try:
+                    connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (username,))
+                except sqlite3.OperationalError as error:
+                    if "no such table" not in str(error):
+                        raise
             connection.execute("DELETE FROM members WHERE username = ?", (username,))
             connection.execute("DELETE FROM users WHERE username = ?", (username,))
         return {"session_ids": session_ids}
