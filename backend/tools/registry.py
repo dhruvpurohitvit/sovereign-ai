@@ -192,6 +192,14 @@ class Registry:
         known = {capability.value for capability in Capability}
         return frozenset(Capability(value) for (value,) in rows if value in known)
 
+    def grants(self) -> list[dict]:
+        """Every grant that counts now, for the owner to look at. `expires_at` is a Unix time or None."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute("SELECT tool, actor, capability, expires_at FROM tool_grants "
+                                      "WHERE expires_at IS NULL OR expires_at > ? ORDER BY tool, actor, capability",
+                                      (_now(),)).fetchall()
+        return [dict(zip(("tool", "user", "capability", "expires_at"), row)) for row in rows]
+
     # ------------------------------------------------------------ calls
 
     def call(self, name: str, arguments: dict, context: ToolContext) -> ToolResult:

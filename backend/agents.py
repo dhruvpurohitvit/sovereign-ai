@@ -208,7 +208,7 @@ def run_agent(
         outcome = registry.call(action["tool"], action["arguments"], now)
         spent += clock() - started
         # Also marked when the web content came earlier: the arguments in the segment were written after reading it.
-        web = now.web_content_present or Capability.NETWORK in specs[action["tool"]].capabilities
+        web = now.web_content_present or _brings_web(specs[action["tool"]])
         found.append(_as_segment(action, outcome, record, web))
 
     return ended("max_steps", error=f"{record.name} found no answer in {record.max_steps} steps.")
@@ -292,6 +292,16 @@ def _may_be_web(segment: ContextSegment, context: ToolContext) -> bool:
     if segment.source.startswith(WEB):
         return True
     return segment.tainted and context.profile == Profile.PERSONAL and not segment.source.startswith(_NOT_WEB)
+
+
+def _brings_web(spec: ToolSpec) -> bool:
+    """
+    A third-party server has no network, but what it returns can have been written by anyone: mail, a saved page.
+    Its results count as web content unless the owner marked the server as local-only.
+    """
+    if spec.name.startswith("mcp."):
+        return getattr(spec, "local_only", False) is not True
+    return Capability.NETWORK in spec.capabilities
 
 
 _TOKEN = re.compile(r"[A-Za-z]{1,4}|[^A-Za-z\s]|[^\S ]| {2,}")
