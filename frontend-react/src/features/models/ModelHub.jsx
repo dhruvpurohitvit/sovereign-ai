@@ -3,26 +3,35 @@ import { api } from "../../api";
 import ErrorNotice from "../../components/ErrorNotice";
 import HubSearch from "./HubSearch";
 
-const popularModels = [
-  ["qwen2.5:3b", "Fast general-purpose assistant"],
-  ["qwen2.5-coder:3b", "Code generation and debugging"],
-  ["llama3.2:3b", "Lightweight reasoning model"],
-  ["mistral:7b", "General reasoning model"],
-  ["phi3:mini", "Compact high-performance model"],
-];
+// A speed is only shown when it was measured on this computer.
+const speed = (model) =>
+  model?.tokens_per_second ? `${model.tokens_per_second.toFixed(0)} tokens/s, measured here` : "not measured yet";
+const PRESET_NAMES = { fast: "Fast", balanced: "Balanced", smartest: "Smartest" };
 
 export default function ModelHub() {
   const [models, setModels] = useState([]);
   const [downloaded, setDownloaded] = useState([]);
+  const [known, setKnown] = useState([]);
+  const [presets, setPresets] = useState([]);
   const [notice, setNotice] = useState("");
 
   const refresh = () =>
-    Promise.all([api.models(), api.downloadedModels()])
-      .then(([active, disk]) => {
-        setModels(active);
-        setDownloaded(disk);
-      })
-      .catch((error) => setNotice(error.message));
+    // Each list stands alone: when one cannot be read, the others still show.
+    Promise.allSettled([api.models(), api.downloadedModels(), api.modelPresets()]).then(
+      ([active, disk, computer]) => {
+        if (active.status === "fulfilled") setModels(active.value);
+        if (disk.status === "fulfilled") setDownloaded(disk.value);
+        if (computer.status === "fulfilled") {
+          setKnown(computer.value.models);
+          setPresets(Object.values(computer.value.presets));
+        }
+        const failed = [active, disk, computer].find((answer) => answer.status === "rejected");
+        if (failed) setNotice(failed.reason.message);
+      }
+    );
+
+  const find = (tag) => known.find((model) => model.tag === tag);
+  const pull = (tag) => action(() => api.pullModel(tag), `${tag} pulled successfully`);
 
   useEffect(() => {
     refresh();
@@ -65,6 +74,7 @@ export default function ModelHub() {
             <strong>{model.id}</strong>
             <span>
               {model.provider} · {model.size}
+              {find(model.id) && ` · ${speed(find(model.id))}`}
             </span>
             <b>Ready</b>
           </div>
@@ -90,17 +100,37 @@ export default function ModelHub() {
         ))}
       </section>
       <section className="hub-section">
-        <h2>Quick pull</h2>
+        <h2>Presets for this computer</h2>
         <div className="popular-grid">
-          {popularModels.map(([name, description]) => (
+          {presets.map((preset) => (
+            <div className="model-card" key={preset.name}>
+              <strong>
+                {PRESET_NAMES[preset.name]}: {preset.model}
+              </strong>
+              <small>{preset.why}</small>
+              <small>{speed(find(preset.model))}</small>
+              {preset.needs_measuring && <small>Until it is measured, {preset.until_measured} is used.</small>}
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="hub-section">
+        <h2>Models for this computer</h2>
+        <div className="popular-grid">
+          {known.filter((model) => !model.installed).map((model) => (
             <button
               className="model-card pull"
-              key={name}
-              onClick={() => action(() => api.pullModel(name), `${name} pulled successfully`)}
+              key={model.tag}
+              disabled={!model.fits}
+              onClick={() => pull(model.tag)}
             >
-              <strong>{name}</strong>
-              <small>{description}</small>
-              <span>Pull model →</span>
+              <strong>{model.tag}</strong>
+              <small>{model.why}</small>
+              <small>
+                {(model.download_bytes / 1e9).toFixed(1)} GB · {model.licence} · {speed(model)}
+              </small>
+              {model.needs_ollama && <small>Needs Ollama {model.needs_ollama} or newer</small>}
+              <span>{model.fits ? "Pull model →" : "Does not fit"}</span>
             </button>
           ))}
         </div>

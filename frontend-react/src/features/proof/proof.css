@@ -1,0 +1,7 @@
+.proof-scroll { overflow-x: auto; }
+.proof table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.proof th, .proof td { padding: 8px 10px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.proof th { color: var(--muted); font-weight: 600; }
+.proof-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.proof-good { color: var(--accent); }
+.proof-bad { color: var(--orange); }

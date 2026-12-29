@@ -16,6 +16,8 @@ Built as a team project for Smart India Hackathon 2026. [Dhruv Purohit](https://
                                   events      └──────────────────────────────────────────────────┘
 ```
 
+**All documents, from a plain introduction to the technical detail: [docs/README.md](docs/README.md).** Click-by-click help: [user guide](docs/USER_GUIDE.md).
+
 ---
 
 ## The problem it solves
@@ -32,7 +34,7 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 | Generated code could be harmful | Code runs in a network-isolated Docker container. If it fails, the error goes back to the model, with at most 3 attempts. |
 | Shipped default passwords get left on | There are no default accounts. The first visitor creates the owner account, and sign-up then closes. Repeated wrong passwords are locked out. |
 | Different machines have different GPUs | Models are chosen by GPU memory tier and can be overridden per role. |
-| "Does my question go to some AI company?" | No. Answers are made on the host's GPU, and an outbound firewall stops the server from reaching the internet at all. |
+| "Does my question go to some AI company?" | No. Answers are made on the host's GPU, and an outbound firewall stops the server's own Python code from reaching the internet. |
 
 ---
 
@@ -42,6 +44,7 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 - **Nothing goes to an AI company.** Answers are made on the host's GPU, and an outbound firewall keeps the server off the internet. See [Where your messages go](#where-your-messages-go-and-where-they-dont).
 - **Chat with routing to the right model.** General questions, code and images each go to a model suited to them (see [Models](#models)).
 - **Document Q&A (RAG).** Upload PDF, TXT or Markdown; it is chunked, embedded locally and searched for every question, only within your own documents.
+- **Apps and Chrome (Windows, Personal profile, off by default).** The owner can let the AI press buttons in allowed apps and in a separate Chrome. See the [user guide](docs/USER_GUIDE.md#11-let-the-ai-use-an-app-such-as-spotify).
 - **Vision.** Photos, screenshots and scanned PDFs go to a vision model. On a phone, the **Camera** button opens the camera directly.
 - **Code generation and execution** in a network-isolated Docker sandbox, with automatic error correction.
 - **File generation.** Ask for a Word document, a PowerPoint deck or a CSV and download it.
@@ -68,9 +71,19 @@ irm https://raw.githubusercontent.com/dhruvpurohitvit/sovereign-ai/main/install.
 curl -fsSL https://raw.githubusercontent.com/dhruvpurohitvit/sovereign-ai/main/install.sh | bash
 ```
 
-Every change is tested on clean Windows and Linux machines. The Mac version has not been confirmed yet.
+Every change is tested on clean Windows and Linux machines. On a clean Mac only installing, starting and stopping was checked.
 
 It goes into the `Sovereign` folder in your home folder. The AI models are not part of the setup: it asks whether to download the ones that suit your computer, or you can choose your own later in the **Model hub**. Afterwards, type `sovereign` in a new terminal to start it. Run the same line again to update; your chats and files stay.
+
+**Full set-up with Docker and PostgreSQL (optional).** The line above is all most people need: data in one SQLite file, and Python in the browser. For more, install Docker Desktop
+and PostgreSQL, then either use the switches on the **Set-up** page inside Sovereign, or stop Sovereign and type one line:
+
+```powershell
+sovereign full
+```
+
+It downloads the closed boxes in which Docker runs Python, JavaScript, Java and C (about 3 GB; `sovereign full python` takes only Python), asks once for the password of PostgreSQL, and moves all
+data there. `sovereign basic` moves it back. Until the pull requests are merged this is on the branch `phase-9-basic-and-full`. How it works, step by step: [docs/BASIC_AND_FULL.md](docs/BASIC_AND_FULL.md).
 
 <details>
 <summary>Without the one-line setup</summary>
@@ -89,7 +102,7 @@ The first run sets up everything and tells you what it is doing:
 | 4 | Installs and starts **Ollama**, which runs the models (offers to install it with winget / Homebrew / the official script). |
 | 5 | Finds the models that fit your GPU and asks whether to download them now (several GB, once). |
 | 6 | Downloads the small document-search model. |
-| 7 | Checks for Docker. Without it, everything works except running code. The server never downloads images itself, so fetch the ones you need once, for example `docker pull python:3.12-alpine`. |
+| 7 | Checks for Docker. Without it, everything works except running code. Choose the languages on the **Set-up** page, or fetch them with `sovereign docker`. |
 | 8 | Asks whether friends on other networks should reach you. If yes, it sets up a free Tailscale Funnel address. |
 
 Then it starts Sovereign **in the background** and opens it in its own window. On a fresh install you first **create the owner account** (there is no default password). Windows may ask whether to allow Python on your network; allow it for private networks so phones can connect.
@@ -230,7 +243,7 @@ A friend 20 km or 80 km away types a question on their phone. This is the whole 
 
 No OpenAI, Anthropic, Google or any other AI service is involved at any point. That is enforced, not just promised:
 
-- **Outbound firewall** (`backend/egress.py`). Python code in the server process cannot connect, send or look up a name outside this computer and your private network, and it can start only Docker and Ollama. Each refusal is saved in `storage/egress.jsonl` with the time, process, destination and reason. The one exception is the **Model hub**, which only you (the host) can use to download model weights: it opens for at most 60 seconds at a time, and that is logged too.
+- **Outbound firewall** (`backend/egress.py`). Python code in the server process cannot connect, send or look up a name outside this computer and your private network, and it can start only Docker, Ollama, isolated tools and the apps you allow for desktop control. Each refusal is saved in `storage/audit.jsonl` with the time, process, destination and reason. The one exception is the **Model hub**, which only you (the host) can use to download model weights: it opens for at most 60 seconds at a time, and that is logged too.
 - **Ollama is cut off by Windows Firewall** (`backend/ollama_guard.py`, Windows only for now). Sovereign runs its own copy of Ollama in `.sovereign/ollama`, on port 11500. Setup asks for administrator approval once, to add outbound block rules for that copy. Before every start the copy tries to reach the internet, and it is not started unless Windows refuses. Models are downloaded by a second, temporary Ollama that never sees a chat. The Ollama you use elsewhere does not change. To remove the rules, run `Remove-NetFirewallRule -Group 'Sovereign AI'` in an administrator PowerShell.
 - **What it does not cover yet:** compiled libraries inside the server that open their own connections, Docker itself, name lookups by Ollama (Windows makes those for it), and Ollama on Linux and macOS. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists every known gap.
 - **Telemetry switched off** for ChromaDB, Hugging Face and LangChain as well, in case the firewall is ever disabled.
@@ -261,7 +274,7 @@ What makes answers feel quick:
 
 | Tier | GPU memory | Chat + code | Photos and PDFs |
 |---|---|---|---|
-| small | under 8 GB, or CPU | `qwen3:4b` | `qwen3-vl:4b` (or `qwen2.5vl:3b`) |
+| small | under 8 GB, or CPU | `qwen3:4b` | `qwen3-vl:4b` (or `qwen3-vl:2b`) |
 | **medium** | 8–12 GB (RTX 4060/4070 laptops) | **`qwen3:8b`** | `qwen3-vl:8b` (or `qwen2.5vl:7b`) |
 | large | 16 GB+ | `qwen3:14b` | `qwen3-vl:8b` (or `qwen2.5vl:7b`) |
 | max (only if you ask) | 24 GB, or 8 GB + 32 GB RAM | `qwen3:30b` (30B mixture-of-experts) | `qwen3-vl:8b` |
@@ -301,6 +314,7 @@ SOVEREIGN_KEEP_ALIVE=30m                  # unload the model after 30 idle minut
 | `SOVEREIGN_MAX_UPLOAD_MB` | `25` | Largest upload accepted |
 | `AUTH_MAX_FAILED_LOGINS` / `AUTH_LOCKOUT_SECONDS` | `5` / `300` | Lockout after repeated wrong passwords |
 | `SOVEREIGN_DB_PATH` | `storage/app_state.db` | SQLite database for users, sessions and jobs |
+| `SOVEREIGN_DATABASE_URL` | empty | A PostgreSQL on this computer to use instead, for servers without a screen. Otherwise use the Set-up page |
 | `SOVEREIGN_EXPOSE_DOCS` | `false` | Serve the OpenAPI docs at `/docs` |
 | `VLLM_BASE_URL` | (unset) | Use a vLLM server instead of Ollama |
 | `SOVEREIGN_OFFLINE_GUARD` | `1` | The outbound firewall and the Ollama isolation on Windows. `0` turns both off (not recommended) |

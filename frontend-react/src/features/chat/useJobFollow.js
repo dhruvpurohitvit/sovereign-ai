@@ -56,7 +56,8 @@ export function useJobFollow({ onFinished, onError }) {
       finish(job);
       return;
     }
-    setActiveJob({ id: jobId, status: job.status, position: job.position, stage: job.stage, stages: [] });
+    setActiveJob({ id: jobId, status: job.status, position: job.position, stage: job.stage, stages: [],
+      agent: job.params?.agent }); // an answer with tools can also be cancelled while it runs
     stopRef.current?.();
     stopRef.current = api.followJob(jobId, (event) => handleEvent(jobId, event));
   }

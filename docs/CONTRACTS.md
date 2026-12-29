@@ -17,7 +17,7 @@ Standard library and `backend.contracts` only, and no sockets: it runs inside th
 Confidential refuses every `Feature` and the `NETWORK` and `DESKTOP` capabilities, whatever was granted.
 
 **`backend/tools/registry.py`**: `Registry(db_path=None)` with `register(spec)`, `specs(names=None)`, `grant(actor, tool, capability, *, granted_by, expires_at=None)`,
-`revoke(actor, tool, capability=None)`, `granted(actor, tool) -> frozenset[Capability]`, `call(name, arguments, context) -> ToolResult`.
+`revoke(actor, tool, capability=None, *, revoked_by)`, `granted(actor, tool) -> frozenset[Capability]`, `call(name, arguments, context) -> ToolResult`.
 `call` validates arguments against the schema, asks `policy.tool_allowed`, writes the audit entry **before** running, then runs the handler.
 Unknown tool, invalid arguments or refusal gives `ToolResult(ok=False)`; nothing is raised to the model loop. `validate(value, schema)` raises `SchemaInvalid`.
 

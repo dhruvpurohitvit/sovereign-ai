@@ -24,6 +24,9 @@ _CODE_REQUESTS = (
     "debug this code", "fix this code", "refactor this code", "implement", "solve this problem",
 )
 
+# "Write Python that reads sales.csv" asks for code. The CSV is there already, or the code makes it.
+_CODE_ABOUT_DATA = ("pandas", "numpy", "python code", "python script")
+
 _EXECUTION_REQUESTS = (
     "execute this code", "execute the code", "execute this program",
     "run this code", "run the code", "run this program",
@@ -85,7 +88,8 @@ class IntentRules:
 
     def detect_artifact_intent(self, prompt: str) -> str:
         """ "powerpoint", "csv" or "word" when the prompt asks for such a file, else ""."""
-        return next((kind for kind, phrases in _ARTIFACT_PHRASES if _mentions(prompt, phrases)), "")
+        kind = next((kind for kind, phrases in _ARTIFACT_PHRASES if _mentions(prompt, phrases)), "")
+        return "" if kind == "csv" and _mentions(prompt, _CODE_REQUESTS + _CODE_ABOUT_DATA) else kind
 
     def is_code_request(self, prompt: str) -> bool:
         return _mentions(prompt, _CODE_REQUESTS)
