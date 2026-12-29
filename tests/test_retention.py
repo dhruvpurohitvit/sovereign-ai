@@ -1,23 +1,38 @@
 """Retention: nothing goes until the owner chooses, then exactly what the preview counted, and nothing else."""
 
 import os
+import re
 import sqlite3
 import sys
 import time
+import zlib
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-import backend
-from backend import audit, retention
+from backend import audit, rag_engine, retention, workspace
 from backend.contracts import AuditUnavailable
 from backend.db import DatabaseManager
 from backend.jobs import JobQueue
 
 NOTHING = {"chats": 0, "uploads": 0, "generated": 0, "jobs": 0}
+
+
+class SmallEmbedder:
+    """Stands in for the model, which is a large download. Everything else of the document index is real."""
+
+    def __init__(self, *_, **__):
+        pass
+
+    def encode(self, texts, **_):
+        vectors = np.ones((len(texts), 16), dtype=np.float32)
+        for row, text in zip(vectors, texts):
+            for word in re.findall(r"\w+", text.lower()):
+                row[zlib.crc32(word.encode()) % 16] += 1
+        return vectors
 
 
 class World:
@@ -28,10 +43,12 @@ class World:
         self.queue = JobQueue(self.db.db_path, handler=None)
         self.workspace = folder / "workspace"
         self.workspace.mkdir()
-        self.forgotten = []
-        self.index = SimpleNamespace(
-            get_rag_engine=lambda: None, INDEX_FOLDER=str(folder / "chroma_db"),
-            delete_document=lambda path, owner: self.forgotten.append((Path(path).name, owner)))
+        self.index = rag_engine.LocalRAGEngine(str(folder / "chroma_db"), str(folder))
+
+    def indexed(self):
+        """The chats whose upload can still be found."""
+        paths = {row["file_path"] for row in self.index.collection.get(include=["metadatas"])["metadatas"]}
+        return sorted(Path(path).parent.name.removeprefix("session_") for path in paths)
 
     def sql(self, statement, *values):
         with closing(sqlite3.connect(self.db.db_path)) as connection, connection:
@@ -43,9 +60,10 @@ class World:
         utc = (datetime.now(timezone.utc) - timedelta(days=days_old)).isoformat()
         self.db.create_session_with_id(name, owner)
         self.db.save_message(name, "user", f"text of {name}")
-        upload, made = self.file(name, "report.pdf", days_old), self.file(name, "slides.pptx", days_old)
+        upload, made = self.file(name, "report.txt", days_old), self.file(name, "slides.pptx", days_old)
+        rag_engine.ingest_document(str(upload), owner, name)
         self.db.register_artifact(name, "slides.pptx", str(made), "powerpoint")
-        job = self.queue.submit(owner, name, "text", {"file_path": str(upload)}, "report.pdf")["job_id"]
+        job = self.queue.submit(owner, name, "text", {"file_path": str(upload)}, "report.txt")["job_id"]
         self.sql("UPDATE sessions SET created_at = ? WHERE session_id = ?", local, name)
         self.sql("UPDATE messages SET timestamp = ? WHERE session_id = ?", local, name)
         self.sql("UPDATE artifacts SET created_at = ? WHERE session_id = ?", local, name)
@@ -70,12 +88,13 @@ class World:
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
+    monkeypatch.setattr(rag_engine, "SentenceTransformer", SmallEmbedder)
+    monkeypatch.setattr(rag_engine, "INDEX_FOLDER", str(tmp_path / "chroma_db"))
+    monkeypatch.setattr(workspace, "WORKSPACE_DIR", str(tmp_path / "workspace"))
     world = World(tmp_path)
+    monkeypatch.setattr(rag_engine, "rag_engine", world.index)
     monkeypatch.setenv("SOVEREIGN_DB_PATH", world.db.db_path)  # the audit log goes beside it
     monkeypatch.setattr(retention, "db", world.db)
-    monkeypatch.setattr(retention, "WORKSPACE", str(world.workspace))
-    monkeypatch.setitem(sys.modules, "backend.rag_engine", world.index)
-    monkeypatch.setattr(backend, "rag_engine", world.index, raising=False)
     return world
 
 
@@ -96,7 +115,7 @@ def test_everything_is_kept_until_the_owner_chooses(world):
     assert retention.get_days() == {"chats": None, "uploads": None, "generated": None, "jobs": None}
     assert retention.preview() == NOTHING
     assert retention.purge(actor="owner") == {"deleted": NOTHING, "failed": 0, "compacted": False}
-    assert world.files("ancient") == ["report.pdf", "slides.pptx"] and world.count("jobs") == 1
+    assert world.files("ancient") == ["report.txt", "slides.pptx"] and world.count("jobs") == 1
 
 
 def test_settings_are_stored_and_can_be_taken_back(world):
@@ -123,26 +142,27 @@ def test_an_old_chat_goes_with_everything_in_it(world):
     (world.workspace / "session_old" / "output").mkdir()
     (world.workspace / "session_old" / "output" / "plot.png").write_text("x")
     assert purge_after(chats=30) == {"chats": 1, "uploads": 1, "generated": 1, "jobs": 1}
-    assert world.files("old") is None and world.files("fresh") == ["report.pdf", "slides.pptx"]
+    assert world.files("old") is None and world.files("fresh") == ["report.txt", "slides.pptx"]
     assert not world.db.session_exists("old") and world.db.session_exists("fresh")
     assert world.count("messages") == world.count("artifacts") == world.count("jobs") == 1
-    assert world.forgotten == [("report.pdf", "anna")]
+    assert world.indexed() == ["fresh"]
+    assert "content of old" not in rag_engine.query_rag("content of old", "anna")
 
 
 @pytest.mark.parametrize("kind, left, counts", [
     ("uploads", ["slides.pptx"], {"uploads": 1}),
-    ("generated", ["report.pdf"], {"generated": 1}),
-    ("jobs", ["report.pdf", "slides.pptx"], {"jobs": 1}),
+    ("generated", ["report.txt"], {"generated": 1}),
+    ("jobs", ["report.txt", "slides.pptx"], {"jobs": 1}),
 ])
 def test_each_kind_goes_alone(world, kind, left, counts):
     world.chat("old", 40)
     world.chat("fresh", 3)
     assert purge_after(**{kind: 30}) == NOTHING | counts
-    assert world.files("old") == left and world.files("fresh") == ["report.pdf", "slides.pptx"]
+    assert world.files("old") == left and world.files("fresh") == ["report.txt", "slides.pptx"]
     assert world.db.get_session_history("old")[0]["content"] == "text of old"
     assert world.count("artifacts") == (1 if kind == "generated" else 2)
     assert world.count("jobs") == (1 if kind == "jobs" else 2)
-    assert world.forgotten == ([("report.pdf", "anna")] if kind == "uploads" else [])
+    assert world.indexed() == (["fresh"] if kind == "uploads" else ["fresh", "old"])
 
 
 @pytest.mark.parametrize("recent", ["message", "upload", "job", "generated"])
@@ -164,7 +184,7 @@ def test_a_chat_with_a_waiting_or_running_job_is_left_alone(world, status):
     job = world.chat("busy", 40)
     world.sql("UPDATE jobs SET status = ?, finished_at = NULL WHERE job_id = ?", status, job)
     assert purge_after(chats=1, uploads=1, generated=1, jobs=1) == NOTHING
-    assert world.files("busy") == ["report.pdf", "slides.pptx"]
+    assert world.files("busy") == ["report.txt", "slides.pptx"]
 
 
 def test_an_unreadable_or_missing_date_keeps_the_item(world):
@@ -231,10 +251,11 @@ def test_a_linked_folder_is_not_followed(world, tmp_path):
     for item in (world.workspace / "session_old").iterdir():
         item.unlink()
     (world.workspace / "session_old").rmdir()
-    try:
+    if sys.platform == "win32":  # a junction, which needs no special rights
+        import _winapi
+        _winapi.CreateJunction(str(outside), str(world.workspace / "session_old"))
+    else:
         (world.workspace / "session_old").symlink_to(outside, target_is_directory=True)
-    except OSError:
-        pytest.skip("this account may not create links")
     retention.set_days({"chats": 1, "uploads": 1}, actor="owner")
     assert retention.purge(actor="owner")["failed"] == 1
     assert (outside / "private.txt").exists()
@@ -265,17 +286,22 @@ def test_what_cannot_be_removed_keeps_its_rows_and_is_tried_again(world, monkeyp
 
 
 @pytest.mark.parametrize("index_exists, failed", [(True, 1), (False, 0)])
-def test_without_the_embedding_model(world, index_exists, failed):
-    def missing(*_):
-        raise FileNotFoundError("The embedding model is missing")
-
-    world.index.delete_document = missing
-    if index_exists:
-        os.mkdir(world.index.INDEX_FOLDER)
+def test_without_the_embedding_model(world, monkeypatch, tmp_path, index_exists, failed):
     world.chat("old", 40)
+    monkeypatch.setattr(rag_engine, "rag_engine", None)
+    monkeypatch.setattr(rag_engine, "rag_engine_error", FileNotFoundError("The embedding model is missing"))
+    if not index_exists:
+        monkeypatch.setattr(rag_engine, "INDEX_FOLDER", str(tmp_path / "never-made"))
     retention.set_days({"uploads": 30}, actor="owner")
     assert retention.purge(actor="owner")["failed"] == failed  # passages that stay searchable are not a success
-    assert ("report.pdf" in world.files("old")) == index_exists
+    assert ("report.txt" in world.files("old")) == index_exists
+
+
+def test_another_users_copy_stays_in_the_index(world):
+    world.chat("old", 40)
+    world.chat("bens", 3, owner="ben")
+    assert purge_after(uploads=30)["uploads"] == 1
+    assert world.indexed() == ["bens"] and "content of bens" in rag_engine.query_rag("content", "ben")
 
 
 def test_a_chat_used_after_the_preview_is_kept(world, monkeypatch):
@@ -283,7 +309,7 @@ def test_a_chat_used_after_the_preview_is_kept(world, monkeypatch):
     retention.set_days({"chats": 30}, actor="owner")
     monkeypatch.setattr(retention, "_load_index", lambda: world.db.save_message("old", "user", "wait"))
     assert retention.purge(actor="owner")["deleted"] == NOTHING
-    assert len(world.db.get_session_history("old")) == 2 and world.files("old") == ["report.pdf", "slides.pptx"]
+    assert len(world.db.get_session_history("old")) == 2 and world.files("old") == ["report.txt", "slides.pptx"]
 
 
 # ----------------------------------------------------------- audit and traces
@@ -308,7 +334,7 @@ def test_nothing_is_deleted_when_the_audit_log_cannot_be_written(world, monkeypa
     monkeypatch.setattr(audit, "record", refuse)
     with pytest.raises(AuditUnavailable):
         retention.purge(actor="owner")
-    assert world.db.session_exists("old") and world.files("old") == ["report.pdf", "slides.pptx"]
+    assert world.db.session_exists("old") and world.files("old") == ["report.txt", "slides.pptx"]
 
 
 def test_deleted_text_is_gone_from_the_database_files(world):

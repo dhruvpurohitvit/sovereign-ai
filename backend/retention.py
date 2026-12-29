@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sqlite3
 import time
@@ -32,12 +31,11 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from backend import audit
-from backend.db import PROJECT_ROOT, db, delete_session_rows
+from backend import audit, workspace
+from backend.db import db, delete_session_rows
 from backend.jobs import TERMINAL_STATUSES
 from backend.logger import log
 
-WORKSPACE = os.path.join(PROJECT_ROOT, "workspace")
 KINDS = ("chats", "uploads", "generated", "jobs")
 MAX_DAYS = 36500
 INDEXED = (".pdf", ".txt", ".md")  # what api.py hands to the document index
@@ -102,11 +100,12 @@ def _seconds(text: str | None) -> float:
 
 
 def _folder(session_id: str) -> str | None:
-    """The chat's folder. Never a path outside the workspace, whatever the id or a link on the disk says."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    """The chat's folder. None for an id that names no chat folder, and for a link to somewhere else."""
+    try:
+        folder = workspace.session_folder(session_id)
+    except ValueError:
         return None
-    folder = os.path.join(WORKSPACE, f"session_{session_id}")
-    real = os.path.join(os.path.realpath(WORKSPACE), f"session_{session_id}")
+    real = os.path.join(os.path.realpath(workspace.WORKSPACE_DIR), os.path.basename(folder))
     return folder if os.path.normcase(os.path.realpath(folder)) == os.path.normcase(real) else None
 
 
