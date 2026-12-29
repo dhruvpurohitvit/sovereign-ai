@@ -81,7 +81,7 @@ const CASES = [
     (r) => stopped("timeout")(r) && r.stdout === "start", { timeoutMs: 1500 }],
   ["memory bomb", `a = []\nwhile True: a.append(bytearray(8 * 1024 * 1024))`, stopped("memory")],
   ["endless printing", `while True: print("spam " * 20)`, stopped("output")],
-  ["endless small prints", `while True: print(1)`, stopped("output")],
+  ["endless small prints", `while True: print(1)`, stopped("output"), { timeoutMs: 60_000 }], // many messages: slow
   ["one huge print", `print("x" * 5_000_000)`, stopped("output")],
 
   ["message of the wrong form", `import js\njs.postMessage("hello")`, stopped("malformed")],

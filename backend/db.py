@@ -235,6 +235,13 @@ class DatabaseManager:
                 (session_id, role, content, model_used, _now()),
             )
 
+    def save_to_existing(self, session_id: str, role: str, content: str) -> bool:
+        """Like save_message, but False when the chat was deleted meanwhile, instead of making it again."""
+        with self._writing() as connection:
+            return connection.execute(
+                "INSERT INTO messages (session_id, role, content, timestamp) SELECT session_id, ?, ?, ? FROM sessions "
+                "WHERE session_id = ?", (role, content, _now(), session_id)).rowcount == 1
+
     def get_session_history(self, session_id: str, limit: int = 100) -> list[dict]:
         """The first `limit` messages, oldest first."""
         return self._rows(

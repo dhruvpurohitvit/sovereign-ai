@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import audit, isolation
+from backend import audit, isolation, rag_engine, workspace
 from backend.agents import run_agent
 from backend.context import build_messages
 from backend.contracts import (
@@ -312,7 +312,30 @@ def test_a_changed_program_is_switched_off(plain, servers, folders, log, childre
     assert not tools.call("mcp.fake.echo", {}, ASHA).ok
     assert len(children) == 1
     servers.approve("fake", servers.review("fake").seen, actor="owner")
-    assert tools.call("mcp.fake.echo", {"text": "back"}, ASHA).value == "back"
+    result = tools.call("mcp.fake.echo", {}, ASHA)
+    assert not result.ok and "approved anew" in result.error  # each tool has to be looked at again as well
+
+
+def test_folders_with_chats_and_documents_are_never_shared(servers, folders, monkeypatch):
+    for module, name in ((workspace, "WORKSPACE_DIR"), (rag_engine, "INDEX_FOLDER")):
+        monkeypatch.setattr(module, name, str(folders / name))
+        for folder in (folders / name, folders / name / "session_x"):
+            folder.mkdir()
+            with pytest.raises(ValueError, match="own data"):
+                servers.add("fake", sys.executable, readable=(str(folder),))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist on Windows; a link elsewhere resolves the same way")
+def test_a_folder_that_became_a_link_needs_a_new_approval(servers, folders):
+    import _winapi
+
+    shared, other = folders / "shared", folders / "other"
+    shared.mkdir(), other.mkdir()
+    servers.add("fake", sys.executable, readable=(str(shared),))
+    before = servers.review("fake").seen
+    shared.rmdir()
+    _winapi.CreateJunction(str(other), str(shared))
+    assert servers.review("fake").seen != before
 
 
 def test_the_hash_covers_every_script_that_the_arguments_name(servers, folders):

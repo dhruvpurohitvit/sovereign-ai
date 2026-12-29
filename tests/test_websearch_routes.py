@@ -24,7 +24,7 @@ from backend.tools.registry import Registry
 from backend.websearch import broker, chat, flow, private, service, settings
 from backend.websearch.approval import Permissions
 from backend.workspace import session_folder
-from conftest import TEST_PASSWORD
+from conftest import TEST_PASSWORD, TEST_USER
 from test_agent_generation import agent, model, sandbox, search  # noqa: F401 (fixtures)
 from test_websearch_broker import HTML, certificate, ok, redirect, server  # noqa: F401 (fixtures)
 
@@ -49,6 +49,7 @@ runpy.run_path(path)["main"](
 
 @pytest.fixture(scope="module", autouse=True)
 def people():
+    api.sharing.member(TEST_USER)  # the first account becomes the owner here, before there is another owner
     for name, role in (("webowner", "owner"), ("webmia", "member"), ("webgus", "guest")):
         if not db.user_exists(name):
             db.create_user(name, name, f"{name}@example.com", hash_password(TEST_PASSWORD))
@@ -449,3 +450,9 @@ def test_the_provider_setting(monkeypatch):
     provider = settings.provider()
     assert provider.results == ("hits",) and provider.fixed == (("key", "API-KEY"),)
     assert private._MAX_PART > api.MAX_UPLOAD_MB * 1024 * 1024
+
+
+def test_results_for_a_chat_that_was_deleted_meanwhile_are_thrown_away():
+    with pytest.raises(PolicyDenied, match="deleted"):
+        chat.save("deleted-meanwhile", "search", "words", [])
+    assert not db.session_exists("deleted-meanwhile")

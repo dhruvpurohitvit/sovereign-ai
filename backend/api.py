@@ -334,6 +334,7 @@ async def require_authentication(request: Request, call_next):
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
         return await call_next(request)
     try:
+        _refuse_other_pages(request)
         user = current_user(request.cookies.get(SESSION_COOKIE))
         member = sharing.member(user["username"])
         if member["disabled"]:
@@ -351,6 +352,18 @@ async def require_authentication(request: Request, call_next):
             headers["Access-Control-Allow-Origin"] = origin
         return JSONResponse(status_code=error.status_code, content={"detail": error.detail}, headers=headers)
     return await call_next(request)
+
+
+def _refuse_other_pages(request: Request) -> None:
+    """
+    SameSite cookies are also sent by pages on another port of the same computer. Browsers name the page that asks in
+    Origin with every change, and programs that are no browser leave it out.
+    """
+    origin = request.headers.get("origin")
+    if request.method in ("GET", "HEAD") or origin is None or origin in allowed_origins:
+        return
+    if origin.partition("://")[2] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="This request came from another website")
 
 
 def _matches(path: str, prefixes: tuple) -> bool:

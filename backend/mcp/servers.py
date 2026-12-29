@@ -143,7 +143,9 @@ class Servers:
             files, warnings = _hash_files(server)
         except OSError as error:
             raise ValueError(f"A program file cannot be read ({type(error).__name__}).") from None
-        shown = [server.program, server.args, server.readable, server.writable, server.local_only, files]
+        shown = [server.program, server.args, server.readable, server.writable, server.local_only, files,
+                 # Where the paths lead: a folder can be replaced by a link to another one.
+                 [os.path.realpath(path) for path in (server.program, *server.readable, *server.writable)]]
         return Review(server, files, _digest(shown), warnings)
 
     def approve(self, name: str, seen: str, *, actor: str) -> None:
@@ -155,6 +157,9 @@ class Servers:
         with closing(self._connect()) as connection, connection:
             # If the name belongs to another server by now, this hash does not fit it and it will not start.
             connection.execute("UPDATE mcp_servers SET approved = ?, reason = '' WHERE name = ?", (seen, name))
+            # The program may be another one now, and only describe its tools in the same words.
+            connection.execute("UPDATE mcp_tools SET capabilities = '[]', reason = ? WHERE server = ?",
+                               ("The server was approved anew. Look at its tools again.", name))
 
     def inspect(self, name: str, *, actor: str, profile: Profile) -> list[Tool]:
         """Start an approved server and ask for its tools, so that the owner can look at them."""
@@ -371,7 +376,10 @@ class Servers:
             raise ValueError("The command and the folders must be text.")
         if not all(os.path.isabs(path) for path in paths):
             raise ValueError("The program and the folders need full paths.")
+        from backend import rag_engine, workspace  # slow to import
+
         data = {os.path.dirname(os.path.realpath(path)) for path in (DEFAULT_DB_PATH, self._db_path, audit.path())}
+        data |= {os.path.realpath(folder) for folder in (workspace.WORKSPACE_DIR, rag_engine.INDEX_FOLDER)}
         for folder in (os.path.dirname(server.program), *server.readable, *server.writable):
             private = data | {os.path.realpath(PROJECT_ROOT)} if folder in server.writable else data
             if any(_overlap(folder, item) for item in private):

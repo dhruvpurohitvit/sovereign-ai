@@ -49,6 +49,8 @@ from backend.retention import TABLES_FILE
 
 if sys.platform == "win32":
     import msvcrt
+else:
+    import fcntl
 
 MAGIC = b"SOVBAK1\n"
 HEADER = struct.Struct(">8sBBB16s7s")  # magic, scrypt log2(n), r, p, salt, nonce prefix
@@ -58,6 +60,8 @@ TAG = 16
 LOG_N, R, P = 17, 8, 1  # 128 MiB of memory for each guess at the passphrase
 MAX_LOG_N, MAX_P = 18, 4  # a file may ask for 256 MiB and no more
 MIN_PASSPHRASE = 12
+AUDIT_MOVING = "audit.moving"  # in the unpacked folder while the audit log is being replaced
+SERVERS = 64  # places in the lock file, one for each server on the same data
 
 
 class BackupError(Exception):
@@ -353,12 +357,14 @@ def activate(folder: str | Path, *, actor: str = "owner") -> Path:
     if not (folder / "database.db").is_file():
         raise BackupError("There is nothing to restore in this folder.")
     live = {"workspace": Path(workspace.WORKSPACE_DIR), "index": _index_folder(), "audit": audit.path().parent}
-    for place in live.values():  # moving is all or nothing only within one disk
-        if place.parent.is_dir() and os.stat(place.parent).st_dev != os.stat(folder).st_dev:
-            raise BackupError("The data is spread over several disks. Restore by hand from the unpacked folder.")
     try:
-        with audit.file_lock(server_lock()):
-            audit.record("backup.restore", actor=actor, outcome="allowed", target=folder.name)
+        with audit.file_lock(server_lock(), SERVERS):
+            for place in live.values():  # moving is all or nothing only within one disk
+                if place.parent.is_dir() and os.stat(place.parent).st_dev != os.stat(folder).st_dev:
+                    raise BackupError("The data is spread over several disks. "
+                                      "Restore by hand from the unpacked folder.")
+            if not (folder / AUDIT_MOVING).exists():  # half a log cannot take an entry
+                audit.record("backup.restore", actor=actor, outcome="allowed", target=folder.name)
             before = _replace(folder, live)
     except TimeoutError:
         raise BackupError("Sovereign is still running. Stop it first, then try again.") from None
@@ -373,6 +379,8 @@ def _replace(folder: Path, live: dict[str, Path]) -> Path:
     before = _data_folder() / f"before-restore-{_stamp()}"
     before.mkdir(mode=0o700)
     moved: list[tuple[Path, Path]] = []
+    moving = folder / AUDIT_MOVING
+    stage = moving.read_text() if moving.exists() else ""
 
     def move(source: Path, target: Path) -> None:
         if source.exists():
@@ -388,11 +396,15 @@ def _replace(folder: Path, live: dict[str, Path]) -> Path:
                 else:
                     (before / name).mkdir()  # so that undoing the restore empties it again
                 move(folder / name, live[name])
-        if not _live_log_continues(folder / "audit"):
-            for file in [*audit._segments(), audit.path(), audit.path().with_name("audit.head")]:
-                move(file, before / "audit" / file.name)
+        if stage or not _live_log_continues(folder / "audit"):
+            if stage != "new":
+                moving.write_text("old")
+                for file in [*audit._segments(), audit.path(), audit.path().with_name("audit.head")]:
+                    move(file, before / "audit" / file.name)
+                moving.write_text("new")  # from here on, what is in use is already the log from the backup
             for file in sorted((folder / "audit").iterdir()):
                 move(file, live["audit"] / file.name)
+            moving.unlink()
         # The database comes last and is replaced in one step. Were it missing for a moment, a server that
         # starts then would offer the owner's account to the first visitor.
         database = Path(db.db_path)
@@ -407,6 +419,10 @@ def _replace(folder: Path, live: dict[str, Path]) -> Path:
         try:
             for source, target in reversed(moved):
                 target.rename(source)
+            if stage:
+                moving.write_text(stage)
+            else:
+                moving.unlink(missing_ok=True)
         except OSError:
             raise BackupError(f"Moving stopped halfway and could not be undone. Close all programs that use the data "
                               f"and activate {folder.name} again. The data from before is in {before.name}.") from None
@@ -431,25 +447,38 @@ def restore(path: str | Path, passphrase: str, *, actor: str = "owner") -> Path:
 
 
 def server_lock() -> Path:
-    """The server holds this file while it runs (backend/routes_store.py)."""
+    """Every server holds a part of this file while it runs (backend/routes_store.py), and a restore all of it."""
     return _data_folder() / "server.lock"
 
 
 @contextmanager
 def server_running() -> Iterator[None]:
-    """
-    Hold server_lock() without waiting for it. A second server on the same data still starts, as it always could;
-    then the first one holds the lock.
-    """
+    """Hold a part of server_lock(). Several servers may run on the same data, but none during a restore."""
     file = os.open(server_lock(), os.O_RDWR | os.O_CREAT, 0o600)
-    held = audit._try_lock(file)
     try:
-        yield
+        if not _join(file):
+            raise BackupError("A backup is being restored. Start Sovereign again when that is done.")
+        try:
+            yield
+        finally:
+            if sys.platform == "win32":  # on Linux closing the file is enough
+                msvcrt.locking(file, msvcrt.LK_UNLCK, 1)  # still at the place that _join() found
     finally:
-        if held and sys.platform == "win32":  # on Linux closing the file is enough
-            os.lseek(file, 0, os.SEEK_SET)
-            msvcrt.locking(file, msvcrt.LK_UNLCK, 1)
         os.close(file)
+
+
+def _join(file: int) -> bool:
+    if sys.platform != "win32":
+        try:
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+    for place in range(SERVERS):
+        os.lseek(file, place, os.SEEK_SET)
+        if audit._try_lock(file):
+            return True
+    return False
 
 
 def _stamp() -> str:

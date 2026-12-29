@@ -225,6 +225,7 @@ def review_server(server: str):
 @router.post("/servers/{server}/approve")
 def approve_server(server: str, body: Seen, name: str = Depends(owner)):
     with _errors():
+        _forget_grants(f"mcp.{server}")  # they were given to the program as it was
         servers().approve(server, body.seen, actor=name)
     return {"approved": True}
 

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from backend import api, audit, isolation, routes_tools
 from backend.contracts import ChildSpec, IsolationError, Profile, ToolContext
 from backend.db import db
+from backend.tools.registry import Registry
 from backend.auth import hash_password
 from conftest import TEST_PASSWORD, TEST_USER
 from test_mcp import FLAGS, folders, isolated_python  # noqa: F401  (fixtures)
@@ -147,6 +148,22 @@ def test_removing_a_server_takes_its_grants_along(client, folders, isolated_pyth
     client.delete("/tools/servers/fake")
     install(client, folders, isolated_python, grant=False)
     assert not shown(client, "mcp.fake.echo")["grants"]
+
+
+def test_a_program_that_is_approved_again_starts_without_grants(client, folders, isolated_python):  # noqa: F811
+    install(client, folders, isolated_python)
+    post(client, "/servers/fake/revoke")
+    post(client, "/servers/fake/approve", seen=client.get("/tools/servers/fake/review").json()["seen"])
+    tool = shown(client, "mcp.fake.echo")
+    assert not tool["approved"] and not tool["capabilities"]
+    assert not [grant for grant in Registry().grants() if grant["tool"].startswith("mcp.fake")]
+
+
+def test_other_websites_cannot_change_anything(client):
+    for origin in ("http://localhost:3000", "https://evil.example", "null", "http://testserver:81"):
+        assert client.post("/sessions/new", json={}, headers={"Origin": origin}).status_code == 403, origin
+    for origin in ("http://testserver", "http://localhost:5173"):
+        assert client.post("/sessions/new", json={}, headers={"Origin": origin}).status_code == 200, origin
 
 
 def test_confidential_starts_no_server(client, folders, isolated_python, monkeypatch):  # noqa: F811

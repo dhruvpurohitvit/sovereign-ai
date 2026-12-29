@@ -352,7 +352,7 @@ backup.activate(folder)
 """
 
 
-@pytest.mark.parametrize("number", [2, 4, 9])
+@pytest.mark.parametrize("number", range(1, 10))
 def test_a_restore_that_is_killed_can_be_finished(two_versions, number):
     home, folder = two_versions
     result = subprocess.run([sys.executable, "-c", KILLED, str(home), str(folder), str(number)], cwd=PROJECT_ROOT)
@@ -364,6 +364,7 @@ def test_a_restore_that_is_killed_can_be_finished(two_versions, number):
     backup.activate(folder)
     store = DatabaseManager(backup.db.db_path)
     assert store.session_exists("chat") and not store.session_exists("own")
+    assert audit.verify().ok and "test.first" in [entry["event"] for entry in audit.read()]
     assert (home / "workspace" / "session_chat" / "notes.txt").exists()
     assert [path.read_text() for path in (home / "storage").glob("before-restore-*/workspace/*/own.txt")] == ["mine"]
     with pytest.raises(BackupError, match="nothing to restore"):
@@ -377,6 +378,21 @@ def test_a_running_server_is_never_replaced(two_versions, monkeypatch):
     with audit.file_lock(backup.server_lock()), pytest.raises(BackupError, match="still running"):
         backup.activate(folder)
     assert content(home) == before
+
+
+def test_a_server_that_started_while_another_was_ending_counts_too(two_versions, monkeypatch):
+    home, folder = two_versions
+    monkeypatch.setattr(audit, "LOCK_SECONDS", 0.2)
+    first, second = backup.server_running(), backup.server_running()
+    with first:
+        second.__enter__()
+    with pytest.raises(BackupError, match="still running"):
+        backup.activate(folder)
+    second.__exit__(None, None, None)
+    with audit.file_lock(backup.server_lock(), backup.SERVERS), pytest.raises(BackupError, match="being restored"):
+        with backup.server_running():
+            pass
+    backup.activate(folder)
 
 
 # --------------------------------------------------------------------- refusals
