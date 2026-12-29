@@ -6,7 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, auth
+from backend import api, auth, workspace
 from backend.auth import hash_password
 from backend.db import db
 from conftest import TEST_PASSWORD, TEST_USER
@@ -105,6 +105,18 @@ def test_upload_type_and_size_limits(client, monkeypatch):
     monkeypatch.setattr(api, "MAX_UPLOAD_MB", 0)
     big = client.post("/jobs", data={"prompt": "x"}, files={"file": ("big.txt", io.BytesIO(b"a" * 10), "text/plain")})
     assert big.status_code == 413
+
+
+def test_a_refused_upload_keeps_the_earlier_file_of_that_name(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(workspace, "WORKSPACE_DIR", str(tmp_path))
+    session_id = client.post("/sessions/new").json()["session_id"]
+    kept = tmp_path / f"session_{session_id}" / "notes.txt"
+    kept.write_text("first")
+    monkeypatch.setattr(api, "MAX_UPLOAD_MB", 0)
+    answer = client.post("/jobs", data={"prompt": "x", "session_id": session_id},
+                         files={"file": ("notes.txt", io.BytesIO(b"second"), "text/plain")})
+    assert answer.status_code == 413
+    assert [(file.name, file.read_text()) for file in kept.parent.iterdir()] == [("notes.txt", "first")]
 
 
 def test_cannot_use_another_users_session(client):

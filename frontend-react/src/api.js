@@ -4,7 +4,7 @@
 // where you may want to point directly at a deployed backend URL.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
-async function request(path, options = {}) {
+export async function request(path, options = {}) {
   // Pull out our custom flag before spreading into fetch — fetch rejects unknown keys
   // in strict environments and will log warnings in others.
   const { _skipAuthEvent, ...fetchOptions } = options;
@@ -106,7 +106,7 @@ export const api = {
 
   // GPU job queue. submitJob returns at once; followJob streams each step
   // (server-sent events) and resumes from the last step after a reconnect.
-  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, file }) =>
+  submitJob: ({ prompt, sessionId, modelId, temperature, numCtx, systemPrompt, think, agent, file }) =>
     request("/jobs", {
       method: "POST",
       body: formData({
@@ -117,6 +117,7 @@ export const api = {
         num_ctx: numCtx,
         system_prompt: systemPrompt,
         think: think ? "true" : "false",
+        agent: agent || undefined,
         file,
       }),
     }),
@@ -178,15 +179,10 @@ export const api = {
   // Model management
   models: () => request("/models/list"),
   searchModels: (query, token) =>
-    request(
-      `/models/search?q=${encodeURIComponent(query)}&hf_token=${encodeURIComponent(token || "")}`
-    ),
+    // The token goes in a header: addresses end up in logs.
+    request(`/models/search?q=${encodeURIComponent(query)}`, { headers: { "X-HF-Token": token || "" } }),
   modelFiles: (repoId, token) =>
-    request(
-      `/models/files?repo_id=${encodeURIComponent(repoId)}&hf_token=${encodeURIComponent(
-        token || ""
-      )}`
-    ),
+    request(`/models/files?repo_id=${encodeURIComponent(repoId)}`, { headers: { "X-HF-Token": token || "" } }),
   startDownload: (repoId, filename, token) =>
     request("/models/download", {
       method: "POST",
@@ -195,6 +191,7 @@ export const api = {
   downloadProgress: (downloadId) =>
     request(`/models/download/progress/${encodeURIComponent(downloadId)}`),
   downloadedModels: () => request("/models/downloaded"),
+  modelPresets: () => request("/models/presets"),
   pullModel: (modelName) =>
     request("/models/pull", { method: "POST", body: formData({ model_name: modelName }) }),
   loadModel: (filename) =>
@@ -215,6 +212,30 @@ export const api = {
       _skipAuthEvent: true,
     }),
   access: () => request("/me/access"),
+  // Python in the browser: the server only keeps whether this user is blocked, and why
+  sandboxState: (sessionId = "") => request(`/sandbox/state?session_id=${encodeURIComponent(sessionId)}`),
+  sandboxFile: async (sessionId, name) => {
+    const path = `/sandbox/files/${encodeURIComponent(sessionId)}/${encodeURIComponent(name)}`;
+    const response = await fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
+    if (!response.ok) throw new Error(`${name} could not be read (${response.status})`);
+    return new Uint8Array(await response.arrayBuffer());
+  },
+  reportSandboxBreach: (reason) =>
+    request("/sandbox/violations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    }),
+  allowSandbox: () => request("/sandbox/allow", { method: "POST" }),
+  tableExamples: () => request("/table-examples"),
+  rememberQuery: (sessionId, sql) =>
+    request("/table-examples", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId, sql }),
+    }),
+  forgetQuery: (id) => request(`/table-examples/${id}`, { method: "DELETE" }),
+
   consent: () => request("/me/consent", { method: "POST" }),
   deleteMe: () => request("/me", { method: "DELETE" }),
 

@@ -34,6 +34,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from backend import store
+
 ROLES = {"owner", "member", "guest"}
 PRIVACY_MODES = {"private", "team"}
 
@@ -45,6 +47,10 @@ DEFAULT_SETTINGS = {
     "sharing_paused": False,
     "privacy_mode": "private",
     "guest_default_daily_limit": 40,
+    # The Set-up page, see code_runner.py.
+    "run_code": "docker",
+    "docker_languages": ["python", "javascript", "java", "c"],
+    "start_docker": False,  # until the owner has pressed the switch
 }
 
 PRIVACY_TEXT = {
@@ -79,53 +85,57 @@ def _format_code(raw: str) -> str:
     return "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
 
 
+def create_tables(connection: sqlite3.Connection) -> None:
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS members (
+            username        TEXT PRIMARY KEY,
+            role            TEXT NOT NULL,
+            invite_id       TEXT,
+            daily_limit     INTEGER,
+            allow_files     INTEGER NOT NULL DEFAULT 1,
+            allow_code      INTEGER NOT NULL DEFAULT 1,
+            disabled        INTEGER NOT NULL DEFAULT 0,
+            consented_mode  TEXT,
+            consented_at    TEXT,
+            created_at      TEXT NOT NULL
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS invites (
+            invite_id    TEXT PRIMARY KEY,
+            code_hash    TEXT NOT NULL UNIQUE,
+            code_hint    TEXT NOT NULL,
+            label        TEXT NOT NULL,
+            created_by   TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            expires_at   TEXT NOT NULL,
+            max_uses     INTEGER NOT NULL,
+            uses         INTEGER NOT NULL DEFAULT 0,
+            daily_limit  INTEGER NOT NULL,
+            allow_files  INTEGER NOT NULL,
+            allow_code   INTEGER NOT NULL,
+            revoked      INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS server_settings (
+            key    TEXT PRIMARY KEY,
+            value  TEXT NOT NULL
+        )
+    """)
+
+
 class Sharing:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.db_path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        return connection
+        return store.connect(self.db_path)
 
     def _init_db(self) -> None:
         with self._connect() as connection:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS members (
-                    username        TEXT PRIMARY KEY,
-                    role            TEXT NOT NULL,
-                    invite_id       TEXT,
-                    daily_limit     INTEGER,
-                    allow_files     INTEGER NOT NULL DEFAULT 1,
-                    allow_code      INTEGER NOT NULL DEFAULT 1,
-                    disabled        INTEGER NOT NULL DEFAULT 0,
-                    consented_mode  TEXT,
-                    consented_at    TEXT,
-                    created_at      TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS invites (
-                    invite_id    TEXT PRIMARY KEY,
-                    code_hash    TEXT NOT NULL UNIQUE,
-                    code_hint    TEXT NOT NULL,
-                    label        TEXT NOT NULL,
-                    created_by   TEXT NOT NULL,
-                    created_at   TEXT NOT NULL,
-                    expires_at   TEXT NOT NULL,
-                    max_uses     INTEGER NOT NULL,
-                    uses         INTEGER NOT NULL DEFAULT 0,
-                    daily_limit  INTEGER NOT NULL,
-                    allow_files  INTEGER NOT NULL,
-                    allow_code   INTEGER NOT NULL,
-                    revoked      INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE TABLE IF NOT EXISTS server_settings (
-                    key    TEXT PRIMARY KEY,
-                    value  TEXT NOT NULL
-                );
-                """
-            )
+            create_tables(connection)
 
     # ------------------------------------------------------------------ roles
 
@@ -140,12 +150,12 @@ class Sharing:
             role = "member"
             if not has_owner:
                 first = connection.execute(
-                    "SELECT username FROM users ORDER BY created_at IS NULL, created_at, rowid LIMIT 1"
+                    "SELECT username FROM users ORDER BY created_at NULLS LAST, username LIMIT 1"
                 ).fetchone()
                 if first is None or first["username"] == username:
                     role = "owner"
             connection.execute(
-                "INSERT OR IGNORE INTO members (username, role, created_at) VALUES (?, ?, ?)",
+                "INSERT INTO members (username, role, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                 (username, role, _now().isoformat()),
             )
             row = connection.execute("SELECT * FROM members WHERE username = ?", (username,)).fetchone()
@@ -225,7 +235,7 @@ class Sharing:
             try:
                 (count,) = connection.execute(
                     "SELECT COUNT(*) FROM jobs WHERE user_id = ? AND substr(created_at, 1, 10) = ? "
-                    "AND status != 'cancelled'",
+                    "AND NOT (status = 'cancelled' AND started_at IS NULL)",  # one stopped halfway did use the GPU
                     (username, today),
                 ).fetchone()
             except sqlite3.OperationalError:  # jobs table not created yet
@@ -417,10 +427,11 @@ class Sharing:
                 connection.execute("DELETE FROM artifacts WHERE session_id = ?", (session_id,))
             connection.execute("DELETE FROM sessions WHERE user_id = ?", (username,))
             connection.execute("DELETE FROM auth_sessions WHERE username = ?", (username,))
-            try:
-                connection.execute("DELETE FROM jobs WHERE user_id = ?", (username,))
-            except sqlite3.OperationalError:
-                pass
+            # Permissions too: someone who later takes the same name must not inherit them.
+            for table, column in (("jobs", "user_id"), ("tool_grants", "actor"), ("sandbox_blocks", "username"),
+                                  ("table_examples", "username"), ("projects", "user_id")):
+                if store.columns(connection, table):  # not every part of the app has been used
+                    connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (username,))
             connection.execute("DELETE FROM members WHERE username = ?", (username,))
             connection.execute("DELETE FROM users WHERE username = ?", (username,))
         return {"session_ids": session_ids}

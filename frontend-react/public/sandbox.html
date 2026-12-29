@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No connection of any kind is allowed. blob: is only for code this page already holds; the worker inherits
+     this policy. The hash belongs to the script below: tests/browser_sandbox checks that they match. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VYRlW23ZN9/kSOhOZZxHylQhvQHy2HTClGUaT4hpEzE=' 'wasm-unsafe-eval' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Python sandbox</title>
+</head>
+<body>
+<script>
+"use strict";
+// Runs inside the worker, next to the user's Python. After start() nothing here can be trusted by the frame:
+// Python can reach JavaScript. The policy blocks connections; the frame and the app check every message.
+function workerMain() {
+  const post = self.postMessage.bind(self);
+  const later = self.setTimeout.bind(self);
+  const stop = (reason, detail) => post({ type: "stop", reason, detail: String(detail).slice(0, 300) });
+
+  self.addEventListener("securitypolicyviolation", (event) => {
+    let detail = "blocked by the policy";
+    try { detail = `${event.effectiveDirective} blocked ${event.blockedURI}`; } catch { /* report it anyway */ }
+    stop("violation", detail);
+  });
+
+  self.addEventListener("message", (event) => {
+    start(event.data).catch((error) => stop("unavailable", error));
+  }, { once: true });
+
+  async function start({ code, files, assets, packages, maxOutput, maxMemory }) {
+    // Chrome does not load a module worker from a blob: address in an opaque origin, and Pyodide refuses a worker
+    // where importScripts works. This is a classic worker, so importScripts is switched off while Pyodide loads.
+    const { importScripts } = self;
+    self.importScripts = () => { throw new TypeError("not available"); };
+    const url = (name) => URL.createObjectURL(new Blob([assets[name]], { type: "text/javascript" }));
+    const [{ loadPyodide }, { default: createPyodideModule }] =
+      await Promise.all([import(url("pyodide.mjs")), import(url("pyodide.asm.mjs"))]);
+
+    // While it loads, Pyodide's downloads are answered from the bytes the app sent.
+    const types = { "pyodide.asm.wasm": "application/wasm", "python_stdlib.zip": "application/zip" };
+    for (const { file } of packages) types[file] = "application/zip";
+    const { fetch } = self;
+    const { instantiateStreaming } = WebAssembly;
+    self.fetch = async (target) => {
+      const name = String(target).split("/").pop();
+      if (!types[name]) throw new Error(`Unexpected file ${name}`);
+      return new Response(assets[name], { headers: { "Content-Type": types[name] } });
+    };
+    WebAssembly.instantiateStreaming = async (...args) => {
+      const result = await instantiateStreaming.apply(WebAssembly, args).catch((error) => {
+        stop("unavailable", error); // Pyodide would only log it and wait for ever
+        throw error;
+      });
+      const memory = Object.values(result.instance.exports).find((item) => item instanceof WebAssembly.Memory);
+      if (!memory) throw new Error("Python's memory was not found, so it cannot be limited.");
+      const grow = memory.grow.bind(memory);
+      memory.grow = (pages) => {
+        if (memory.buffer.byteLength + pages * 65536 > maxMemory) {
+          stop("memory", `more than ${maxMemory / 1048576} MiB of memory`);
+          throw new RangeError("memory limit");
+        }
+        return grow(pages);
+      };
+      return result;
+    };
+    const hex = (integrity) => Array.from(atob(integrity.slice("sha256-".length)),
+      (character) => character.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    const pyodide = await loadPyodide({
+      createPyodideModule,
+      indexURL: "https://pyodide.invalid/",
+      packageBaseUrl: "https://pyodide.invalid/",
+      lockFileContents: {
+        info: { abi_version: "2026_0" },
+        packages: Object.fromEntries(packages.map(({ name, file, version, integrity }) => [name, {
+          name, version, file_name: file, install_dir: "site", package_type: "package", depends: [], imports: [name],
+          sha256: hex(integrity), // Pyodide insists on it; the app has already compared the file with it
+        }])),
+      },
+      packages: packages.map(({ name }) => name),
+      env: { PYTHONUNBUFFERED: "1" }, // so that output before a timeout is not lost
+      stdin: () => null,
+    });
+    // Slow, so it happens before the clock of the user's code starts. It also fails here when a package did not load.
+    for (const { name } of packages) pyodide.pyimport(name).destroy();
+    self.fetch = fetch;
+    self.importScripts = importScripts;
+    WebAssembly.instantiateStreaming = instantiateStreaming;
+
+    let sent = 0;
+    const writer = (stream) => {
+      const decoder = new TextDecoder();
+      return {
+        write(bytes) {
+          const text = decoder.decode(bytes, { stream: true });
+          sent += text.length;
+          if (sent > maxOutput) {
+            stop("output", `more than ${maxOutput} characters of output`);
+            throw new Error("output limit");
+          }
+          if (text) post({ type: "output", stream, text });
+          return bytes.length;
+        },
+      };
+    };
+    pyodide.setStdout(writer("stdout"));
+    pyodide.setStderr(writer("stderr"));
+    for (const [name, content] of Object.entries(files)) pyodide.FS.writeFile(name, content);
+
+    post({ type: "ready" });
+    let ok = true;
+    let trace = "";
+    try {
+      await pyodide.runPythonAsync(code);
+    } catch (error) {
+      trace = String(error?.message ?? error);
+      ok = /(^|\n)SystemExit(: (0|None))?\s*$/.test(trace);
+    }
+    // A blocked connection is reported in a later task. Wait for it, so that it cannot be missed.
+    await new Promise((resolve) => later(resolve, 50));
+    if (!ok) post({ type: "output", stream: "stderr", text: trace.slice(-20000) || "Python failed." });
+    post({ type: "done", ok });
+  }
+}
+
+const send = (message) => parent.postMessage(message, "*"); // the app's address is unknown here; it is no secret
+let worker;
+let ready = false;
+
+const halt = (reason, detail) => {
+  worker?.terminate();
+  send({ type: "stop", reason, detail });
+};
+
+document.addEventListener("securitypolicyviolation", (event) => {
+  halt("violation", `${event.effectiveDirective} blocked ${event.blockedURI}`.slice(0, 300));
+});
+
+addEventListener("message", function begin(event) {
+  if (event.source !== parent) return;
+  removeEventListener("message", begin);
+  const { maxOutput } = event.data;
+  const source = URL.createObjectURL(new Blob([`(${workerMain})()`], { type: "text/javascript" }));
+  worker = new Worker(source);
+  worker.addEventListener("error", (error) => {
+    if (!ready) halt("unavailable", `the worker did not load: ${error.message}`.slice(0, 300));
+  });
+  worker.addEventListener("message", ({ data }) => {
+    // Pass on only small messages made of plain values. The app checks their meaning.
+    const values = data !== null && typeof data === "object" ? Object.values(data) : [];
+    const strings = values.filter((value) => typeof value === "string");
+    const plain = values.length > 0 && values.length <= 3 &&
+      values.every((value) => typeof value === "string" || typeof value === "boolean");
+    if (!plain) return halt("malformed", "a message of the wrong form");
+    if (strings.some((text) => text.length > maxOutput)) return halt("output", "a message that is too large");
+    if (data.type === "ready") ready = true;
+    if (data.type === "stop") worker.terminate();
+    send(data);
+  });
+  worker.postMessage(event.data, Object.values(event.data.assets));
+});
+</script>
+</body>
+</html>
