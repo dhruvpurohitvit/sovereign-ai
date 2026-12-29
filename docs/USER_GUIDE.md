@@ -45,6 +45,8 @@ The row at the top has the pages:
 - **+ New session** starts a fresh chat. The AI does not remember the old one there.
 - **Model settings** on the left: leave **Auto-detect** if you are not sure. *Temperature* 0 is strict, 1 is creative.
 
+**Open an older chat.** Your chats are listed in the **Workbench** under **+ New session**, last used first. Press one and *you see* its messages again. While an answer is being written, the list waits.
+
 ## 4. Ask about a document
 
 1. Press **📎 File** and choose a PDF, TXT or MD file. *You see* its name in a small label. **×** removes it.

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import SentryBadge from "../status/SentryBadge";
+import ChatList from "./ChatList";
 
-export default function ChatSidebar({ sessionId, onNewSession, models, settings, setSettings }) {
+export default function ChatSidebar({ sessionId, busy, onNewSession, onOpenSession, models, settings, setSettings }) {
   const [showControls, setShowControls] = useState(false);
   const update = (key) => (e) => setSettings({ ...settings, [key]: e.target.value });
 
@@ -20,6 +21,7 @@ export default function ChatSidebar({ sessionId, onNewSession, models, settings,
       <div className="session-label">
         Current session <code>{sessionId || "Not started"}</code>
       </div>
+      <ChatList sessionId={sessionId} busy={busy} onOpen={onOpenSession} />
       <button className="secondary full mobile-only" onClick={() => setShowControls(!showControls)}>
         {showControls ? "Hide model settings" : "Model settings"}
       </button>

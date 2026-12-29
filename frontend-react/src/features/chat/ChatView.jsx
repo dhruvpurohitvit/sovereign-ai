@@ -68,6 +68,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     if (!id) return;
     try {
       const [history, artifactData] = await Promise.all([api.history(id), api.artifacts(id)]);
+      if (ownSessionRef.current && ownSessionRef.current !== id) return; // another chat was opened meanwhile
       setMessages(shownMessages(history.history || []));
       setArtifacts(artifactData.artifacts || []);
     } catch (requestError) {
@@ -94,6 +95,16 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     } catch (requestError) {
       setError(requestError.message);
     }
+  }
+
+  function openSession(id) {
+    if (busy || id === sessionId) return;
+    adoptSession(id);
+    setMessages([]);
+    setArtifacts([]);
+    setFile(null);
+    setError("");
+    loadSession(id);
   }
 
   async function sendMessage(event) {
@@ -125,7 +136,9 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
     <div className="workspace-grid">
       <ChatSidebar
         sessionId={sessionId}
+        busy={busy}
         onNewSession={newSession}
+        onOpenSession={openSession}
         models={models}
         settings={settings}
         setSettings={setSettings}
