@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from backend import egress
+from backend import egress, isolation
 from backend.contracts import AuditUnavailable
 from backend.logger import get_logger
 
@@ -169,6 +169,15 @@ def _run_container(name: str, command: list[str], timeout_seconds: float) -> tup
     """Returns exit code (None after a timeout), stdout, stderr and whether there was too much output."""
     pipes = []
     returncode, finished = None, False
+    ended = threading.Event()
+
+    def watch() -> None:  # Docker's containers are not our children, so the emergency stop cannot end them itself
+        while not ended.wait(0.3):
+            if isolation.stopped():
+                _remove(name)
+                return
+
+    threading.Thread(target=watch, name="sandbox-emergency-stop", daemon=True).start()
     try:
         for _ in range(2):
             pipes.append(_CappedPipe(lambda: _remove(name)))
@@ -181,6 +190,7 @@ def _run_container(name: str, command: list[str], timeout_seconds: float) -> tup
         except subprocess.TimeoutExpired:
             pass
     finally:
+        ended.set()
         if not finished:  # before reading the rest: a live container keeps the pipes open
             _remove(name, attempts=3 if returncode is None else 1)
         texts = [pipe.finish() for pipe in pipes]
@@ -220,6 +230,8 @@ def execute_code(
         return result(
             False, "", f"Unsupported language: {language}. Supported languages: python, java, javascript, c, cpp"
         )
+    if isolation.stopped():
+        return result(False, "", "The emergency stop is on, so no program is started.")
     if not is_docker_available():
         return result(
             False, "", "Docker is not available. Please install Docker Desktop and make sure it is running."
@@ -247,7 +259,9 @@ def execute_code(
             f"The host can fetch it once with: docker pull {image_reference(language)}"
         )
 
-    if overflowed:
+    if isolation.stopped():
+        reason, message = "emergency stop", "Stopped: the emergency stop was pressed."
+    elif overflowed:
         reason, message = "output limit", f"Stopped: the program printed more than {MAX_OUTPUT_BYTES} bytes."
     elif returncode is None:
         reason, message = "time limit", f"Execution timed out after {timeout_seconds} seconds."

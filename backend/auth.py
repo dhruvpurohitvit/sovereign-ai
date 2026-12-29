@@ -11,6 +11,7 @@ import bcrypt
 from fastapi import Cookie, HTTPException, status
 
 from backend.db import db
+from backend.logger import get_logger
 from backend.workspace import session_folder, valid_session_id
 
 SESSION_COOKIE = "sovereign_session"
@@ -84,8 +85,21 @@ def authenticate(username: str, password: str):
     expired_sessions = db.cleanup_expired_sessions(username, retention_days)
     for session_id in expired_sessions:
         if valid_session_id(session_id):  # an id stored by an older version could name another folder
+            _forget_documents(session_folder(session_id), username)
             shutil.rmtree(session_folder(session_id), ignore_errors=True)
     return user
+
+
+def _forget_documents(folder: str, owner: str) -> None:
+    """A deleted chat's documents must not be found by the search any more."""
+    from backend import retention  # imports this module's neighbours, and is needed only here
+
+    for name in os.listdir(folder) if os.path.isdir(folder) else ():
+        if name.lower().endswith(retention.INDEXED):
+            try:
+                retention._forget_document(os.path.join(folder, name), owner)
+            except Exception as error:  # signing in must still work
+                get_logger("auth").error(f"A document of a deleted chat is still in the search: {type(error).__name__}")
 
 
 def token_hash(raw_token: str) -> str:

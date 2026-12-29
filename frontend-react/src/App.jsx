@@ -60,6 +60,7 @@ export default function App() {
 
   const leaveApp = useCallback((screen) => {
     forgetChatSession();
+    setAccess(null); // the next person must not see this one's menus
     setUser(null);
     setAuthScreen(screen);
   }, []);
@@ -74,6 +75,8 @@ export default function App() {
     const inviteCode = hashParams.get("join");
     if (inviteCode) {
       dropHash();
+      // The address is read once, when the page opens.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setJoinCode(inviteCode);
       setAuthScreen("join");
       setAuthLoading(false);
@@ -113,13 +116,16 @@ export default function App() {
         setAuthScreen("welcome");
       })
       .finally(() => setAuthLoading(false));
+    return undefined;
+  }, [enterApp]);
 
-    // If ANY protected endpoint returns 401 while the user is mid-session
-    // (genuine cookie expiry), send them to the login page, NOT the welcome page.
+  // If ANY protected endpoint returns 401 while the user is mid-session
+  // (genuine cookie expiry), send them to the login page, NOT the welcome page.
+  useEffect(() => {
     const handleExpired = () => leaveApp("login");
     window.addEventListener("sovereign-auth-expired", handleExpired);
     return () => window.removeEventListener("sovereign-auth-expired", handleExpired);
-  }, [enterApp, leaveApp]);
+  }, [leaveApp]);
 
   useEffect(() => {
     if (!user) return undefined;

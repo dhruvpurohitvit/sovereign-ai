@@ -184,9 +184,9 @@ class McpClient:
 
     def _ask(self, method: str, params: dict, seconds: float, cancelled: Callable[[], bool] | None = None,
              end_when_late: bool = True) -> dict:
-        deadline = time.monotonic() + seconds
         if not self._turn.acquire(timeout=seconds):
             raise McpError("The server is busy with another request.")
+        deadline = time.monotonic() + seconds  # waiting for others is not the server's fault, and being late ends it
         try:
             with self._changed:
                 self._last_id += 1

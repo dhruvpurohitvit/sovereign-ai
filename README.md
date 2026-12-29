@@ -32,7 +32,7 @@ Teams that handle confidential data (banks, hospitals, legal and government team
 | Generated code could be harmful | Code runs in a network-isolated Docker container. If it fails, the error goes back to the model, with at most 3 attempts. |
 | Shipped default passwords get left on | There are no default accounts. The first visitor creates the owner account, and sign-up then closes. Repeated wrong passwords are locked out. |
 | Different machines have different GPUs | Models are chosen by GPU memory tier and can be overridden per role. |
-| "Does my question go to some AI company?" | No. Answers are made on the host's GPU, and an outbound firewall stops the server from reaching the internet at all. |
+| "Does my question go to some AI company?" | No. Answers are made on the host's GPU, and an outbound firewall stops the server's own Python code from reaching the internet. |
 
 ---
 
@@ -230,7 +230,7 @@ A friend 20 km or 80 km away types a question on their phone. This is the whole 
 
 No OpenAI, Anthropic, Google or any other AI service is involved at any point. That is enforced, not just promised:
 
-- **Outbound firewall** (`backend/egress.py`). Python code in the server process cannot connect, send or look up a name outside this computer and your private network, and it can start only Docker and Ollama. Each refusal is saved in `storage/egress.jsonl` with the time, process, destination and reason. The one exception is the **Model hub**, which only you (the host) can use to download model weights: it opens for at most 60 seconds at a time, and that is logged too.
+- **Outbound firewall** (`backend/egress.py`). Python code in the server process cannot connect, send or look up a name outside this computer and your private network, and it can start only Docker, Ollama, isolated tools and the apps you allow for desktop control. Each refusal is saved in `storage/audit.jsonl` with the time, process, destination and reason. The one exception is the **Model hub**, which only you (the host) can use to download model weights: it opens for at most 60 seconds at a time, and that is logged too.
 - **Ollama is cut off by Windows Firewall** (`backend/ollama_guard.py`, Windows only for now). Sovereign runs its own copy of Ollama in `.sovereign/ollama`, on port 11500. Setup asks for administrator approval once, to add outbound block rules for that copy. Before every start the copy tries to reach the internet, and it is not started unless Windows refuses. Models are downloaded by a second, temporary Ollama that never sees a chat. The Ollama you use elsewhere does not change. To remove the rules, run `Remove-NetFirewallRule -Group 'Sovereign AI'` in an administrator PowerShell.
 - **What it does not cover yet:** compiled libraries inside the server that open their own connections, Docker itself, name lookups by Ollama (Windows makes those for it), and Ollama on Linux and macOS. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists every known gap.
 - **Telemetry switched off** for ChromaDB, Hugging Face and LangChain as well, in case the firewall is ever disabled.

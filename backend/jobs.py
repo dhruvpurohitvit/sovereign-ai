@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
+from backend.logger import get_logger
+
 TERMINAL_STATUSES = {"done", "error", "cancelled"}
 
 # handler(job: dict, emit: Callable[[str, str], None]) -> dict (the result)
@@ -89,6 +91,7 @@ class JobQueue:
         self._live: dict[str, _Live] = {}
         self._live_lock = threading.Lock()
         self._stops: dict[str, Callable[[], None]] = {}  # running jobs that can be stopped
+        self._early: set[str] = set()  # running jobs cancelled before they said how
         self._threads: list[threading.Thread] = []
         self._init_db()
 
@@ -295,9 +298,13 @@ class JobQueue:
         if changed:
             self._append_event(job_id, "cancelled", "Cancelled")
             return True
-        stop = self._stops.get(job_id)
-        if stop is None or self.get(job_id, user_id) is None:
+        job = self.get(job_id, user_id)
+        if job is None or job["status"] != "running":
             return False
+        self._early.add(job_id)  # first, so that a handler that says how at this moment sees it
+        stop = self._stops.get(job_id)
+        if stop is None:
+            return False  # not certain: it is stopped only if its handler still says how
         stop()
         return True
 
@@ -400,7 +407,11 @@ class JobQueue:
 
     def _worker(self) -> None:
         while not self._stopping:
-            job_id = self._claim_next()
+            try:
+                job_id = self._claim_next()
+            except Exception as error:  # a busy database, for example; without the worker nothing would run again
+                get_logger("jobs").error(f"The next job could not be read: {type(error).__name__}")
+                job_id = None
             if job_id is None:
                 with self._wake:
                     if not self._stopping:
@@ -408,11 +419,29 @@ class JobQueue:
                 continue
             try:
                 self._run(job_id)
+            except Exception as error:
+                get_logger("jobs").error(f"A job could not be recorded: {type(error).__name__}")
+                self._give_up(job_id)
             finally:
                 try:
                     self.on_finished()
                 except Exception:
                     pass
+
+    def _give_up(self, job_id: str) -> None:
+        """Its state could not be written. Try for a while, so that nobody waits for a job that no longer runs."""
+        for wait in (0, 0.5, 2, 5):
+            time.sleep(wait)
+            try:
+                with self._connect() as connection:
+                    changed = connection.execute(
+                        "UPDATE jobs SET status = 'error', error = ?, finished_at = ? WHERE job_id = ? AND status = 'running'",
+                        ("The result could not be saved. Please try again.", _now(), job_id)).rowcount
+                if changed:
+                    self._append_event(job_id, "error", "Failed: the result could not be saved")
+                return
+            except Exception:
+                continue
 
     def _claim_next(self) -> str | None:
         """Pick the next job fairly and mark it running, or return None to wait."""
@@ -445,7 +474,12 @@ class JobQueue:
             else:
                 self._append_event(job_id, event_type, message)
 
-        job["on_cancel"] = lambda stop: self._stops.__setitem__(job_id, stop)
+        def on_cancel(stop: Callable[[], None]) -> None:
+            self._stops[job_id] = stop
+            if job_id in self._early:
+                stop()
+
+        job["on_cancel"] = on_cancel
         try:
             result = self.handler(job, emit)
         except JobCancelled:
@@ -458,6 +492,7 @@ class JobQueue:
             return
         finally:
             self._stops.pop(job_id, None)
+            self._early.discard(job_id)
         self._update(job_id, status="done", result_json=json.dumps(result, default=str), finished_at=_now())
         self._append_event(job_id, "done", "Done")
 

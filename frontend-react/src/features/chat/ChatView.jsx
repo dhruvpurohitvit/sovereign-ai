@@ -52,6 +52,8 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
   }
 
   function showOutcome(job) {
+    // The user has started another chat meanwhile. The answer is stored in its own.
+    if (ownSessionRef.current && ownSessionRef.current !== job.session_id) return;
     if (job.status === "done" && job.result) {
       const result = job.result;
       adoptSession(result.session_id || job.session_id);
@@ -84,7 +86,7 @@ export default function ChatView({ settings, setSettings, access, refreshAccess 
   async function newSession() {
     try {
       const result = await api.newSession();
-      rememberSession(result.session_id);
+      adoptSession(result.session_id);
       setMessages([]);
       setArtifacts([]);
       setFile(null);

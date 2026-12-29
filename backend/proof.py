@@ -98,17 +98,20 @@ def _history() -> dict:
         lists[name].appendleft(item)
 
     for entry in audit.entries():
-        event = entry["event"]
-        if event == "egress.blocked":
-            item = _blocked(entry)
-            counts["self_test"] += item["self_test"]
-            add("blocked", item)
-        elif event in EXCEPTIONS and entry["outcome"] == "allowed":
-            add("exceptions", _exception(entry))
-        elif event == "child.start":
-            add("children", _child(entry))
-        elif event == "proof.self_test" and "results" in entry["details"]:
-            last = {"at": entry["at"], "by": entry["actor"], "results": entry["details"]["results"]}
+        try:
+            event = entry["event"]
+            if event == "egress.blocked":
+                item = _blocked(entry)
+                counts["self_test"] += item["self_test"]
+                add("blocked", item)
+            elif event in EXCEPTIONS and entry["outcome"] == "allowed":
+                add("exceptions", _exception(entry))
+            elif event == "child.start":
+                add("children", _child(entry))
+            elif event == "proof.self_test" and "results" in entry["details"]:
+                last = {"at": entry["at"], "by": entry["actor"], "results": entry["details"]["results"]}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue  # somebody changed this entry. The page must still open, because it says that the log is broken.
     return {"counts": counts, **{name: list(items) for name, items in lists.items()}, "self_test": last}
 
 
@@ -149,6 +152,10 @@ def _audit_chain() -> tuple[str, bool, str]:
         return "unknown", False, "The audit log cannot be read."
     if not checked.ok:
         return "BROKEN", False, f"Entry {checked.first_bad} was changed, removed or damaged."
+    lost = [entry["at"] for entry in audit.entries() if entry["event"] == "audit.head_lost"]
+    if lost:
+        return "UNSURE", False, (f"The {checked.entries} entries fit together, but audit.head was missing on {lost[-1][:10]}. "
+                                 "Entries from before that may have been removed.")
     return "intact", True, f"{checked.entries} entries checked."
 
 

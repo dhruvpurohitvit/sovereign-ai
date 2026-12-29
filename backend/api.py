@@ -675,6 +675,8 @@ def change_password(request: Request, change: PasswordChange):
     if not verify_password(username, change.current_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     db.update_user_password(username, hash_password(change.new_password))
+    # Whoever knew the old password may be signed in somewhere.
+    db.delete_other_auth_sessions(username, token_hash(request.cookies.get(SESSION_COOKIE) or ""))
     return {"success": True}
 
 

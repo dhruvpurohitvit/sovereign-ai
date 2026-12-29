@@ -61,6 +61,7 @@ LOG_N, R, P = 17, 8, 1  # 128 MiB of memory for each guess at the passphrase
 MAX_LOG_N, MAX_P = 18, 4  # a file may ask for 256 MiB and no more
 MIN_PASSPHRASE = 12
 AUDIT_MOVING = "audit.moving"  # in the unpacked folder while the audit log is being replaced
+UNFINISHED = "restore-unfinished"  # exists while files are being replaced, and after a power cut in between
 SERVERS = 64  # places in the lock file, one for each server on the same data
 
 
@@ -365,7 +366,18 @@ def activate(folder: str | Path, *, actor: str = "owner") -> Path:
                                       "Restore by hand from the unpacked folder.")
             if not (folder / AUDIT_MOVING).exists():  # half a log cannot take an entry
                 audit.record("backup.restore", actor=actor, outcome="allowed", target=folder.name)
-            before = _replace(folder, live)
+            unfinished = _data_folder() / UNFINISHED
+            halfway = unfinished.exists()
+            unfinished.write_text(folder.name)
+            try:
+                before = _replace(folder, live)
+            except BackupError:  # it could not be undone
+                raise
+            except BaseException:
+                if not halfway:
+                    unfinished.unlink()
+                raise
+            unfinished.unlink()
     except TimeoutError:
         raise BackupError("Sovereign is still running. Stop it first, then try again.") from None
     except (OSError, sqlite3.Error) as error:
@@ -458,6 +470,10 @@ def server_running() -> Iterator[None]:
     try:
         if not _join(file):
             raise BackupError("A backup is being restored. Start Sovereign again when that is done.")
+        unfinished = _data_folder() / UNFINISHED
+        if unfinished.exists():
+            raise BackupError(f"A restore was interrupted, so old and new data are mixed. Activate {unfinished.read_text()} "
+                              "again, then start Sovereign.")
         try:
             yield
         finally:

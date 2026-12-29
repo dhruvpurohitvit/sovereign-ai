@@ -70,7 +70,7 @@ an operating-system rule closes that (decision 3 in the roadmap).
 | `ollama pull` | On Windows a temporary, unblocked Ollama that is stopped afterwards. Logged with the model name when started from the Model hub | tested |
 | `docker run` | No longer downloads a missing image (`--pull never`); containers have no network | tested |
 
-Only `egress.run` starts programs, and only the Docker sandbox and the host's Ollama commands use it. Docker,
+Programs start only through `egress.run` (Docker, the host's Ollama commands), `backend/isolation.py` (without network), the web search helper, and `egress.open_app` (apps the owner allowed). Docker,
 and Ollama outside Windows, are **not** isolated yet, so rule 2 is only partly met.
 
 The rules are read back and tested at each start, not while Ollama runs: an administrator who removes one is noticed at
@@ -190,7 +190,7 @@ encrypt the app's own data in Phase 8, with the key held by the operating system
 ### 9. Supply chain
 
 `requirements.txt` has no versions or hashes. The installer runs the latest `uv` script and the latest `main` branch
-without a checksum (Node.js is checked). Models downloaded from Hugging Face are not checked (read).
+without a checksum (Node.js is checked). GGUF models from Hugging Face are checked against the published checksum.
 Since Phase 2 a model with a wrong checksum is deleted. The offline bundle (`scripts/make_offline_bundle.py`) locks every package by hash, and
 its installer checks every file before it runs anything. The bundle is not signed: its SHA-256 has to travel separately.
 

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { visible } from "./visible";
 
 // One action in another app, exactly as the server holds it. The stop button is repeated here, because the page behind
 // an open dialog cannot be clicked.
@@ -12,7 +13,8 @@ export default function DesktopAsk({ ask, onDecide, onStop }) {
   }, []);
   const once = (action) => () => {
     setSent(true);
-    action();
+    // After a failed request the question is still open, so it can be answered again.
+    Promise.resolve(action()).then((done) => done === false && setSent(false));
   };
 
   return (
@@ -20,10 +22,10 @@ export default function DesktopAsk({ ask, onDecide, onStop }) {
       onCancel={(event) => { event.preventDefault(); if (!sent) once(() => onDecide(false))(); }}>
       <h2 id="desktop-ask-title">{ask.action === "type" ? "Let the AI type this?" : "Let the AI press this?"}</h2>
       <div id="desktop-ask-text">
-        <p>In the window “{ask.window}” of <strong>{ask.program}</strong>:</p>
-        <pre>{ask.control}</pre>
-        {ask.action === "type" && <><p>This text goes in:</p><pre>{ask.text || "(nothing: it is emptied)"}</pre></>}
-        {ask.replaces && <><p>It replaces what stands there now:</p><pre>{ask.replaces}</pre></>}
+        <p>In the window “{visible(ask.window)}” of <strong>{ask.program}</strong>:</p>
+        <pre>{visible(ask.control)}</pre>
+        {ask.action === "type" && <><p>This text goes in:</p><pre>{visible(ask.text) || "(nothing: it is emptied)"}</pre></>}
+        {ask.replaces && <><p>It replaces what stands there now:</p><pre>{visible(ask.replaces)}</pre></>}
         <p className="muted">The app chooses the names of its buttons. If you are not sure what this does, do not allow it.</p>
       </div>
       <div className="row-actions">

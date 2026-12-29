@@ -28,6 +28,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import re
 import platform
 import socket
 import subprocess
@@ -69,13 +70,22 @@ def _configured_hosts() -> set[str]:
     return hosts
 
 
+# Python calls these private, but they are not a home or office network. Teredo even leads to the internet.
+_NOT_LOCAL = tuple(map(ipaddress.ip_network, ("240.0.0.0/4", "198.18.0.0/15", "2001::/32")))
+
+
 def is_local_ip(value: str) -> bool:
+    address, percent, zone = value.partition("%")
     try:
-        ip = ipaddress.ip_address(value.split("%", 1)[0])
+        ip = ipaddress.ip_address(address)
     except ValueError:
+        return False
+    if percent and (ip.version == 4 or not re.fullmatch(r"[\w-]+(\.\d+)?", zone)):  # "127.0.0.1%.example.com" is a name
         return False
     if ip.version == 6 and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
+    if any(ip in network for network in _NOT_LOCAL if network.version == ip.version):
+        return False
     return ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified
 
 

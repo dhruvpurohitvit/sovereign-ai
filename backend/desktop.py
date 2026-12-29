@@ -37,6 +37,8 @@ TOOLS = frozenset({LOOK, PRESS, TYPE})
 # anywhere. The others run whatever is typed into them, or change the system.
 NEVER = frozenset(f"{name}.exe" for name in (
     "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore", "chromium", "arc", "tor", "msedgewebview2",
+    "librewolf", "waterfox", "zen", "floorp", "thorium", "palemoon", "duckduckgo", "hyper", "warp", "tabby", "windsurf",
+    "code - insiders", "vscodium", "zed",
     "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "wsl",
     "mintty", "alacritty", "wezterm-gui", "putty", "python", "pythonw", "py", "node", "java", "javaw", "wscript",
     "cscript", "mshta", "rundll32", "mmc", "regedit", "taskmgr", "explorer", "systemsettings", "applicationframehost",
@@ -45,9 +47,10 @@ NEVER = frozenset(f"{name}.exe" for name in (
     "wifitask", "netplwiz", "credentialuibroker", "consent"))
 # These do what is typed into them, so they are asked about every time.
 ALWAYS_ASK = frozenset({"claude.exe", "chatgpt.exe", "codex.exe", "docker desktop.exe"})
+_PLAYERS = frozenset({"spotify.exe", "microsoft.media.player.exe", "vlc.exe", "applemusic.exe", "itunes.exe"})
 # Refused in every app, whoever agrees: the connections and the protection of this computer.
 _FORBIDDEN = re.compile(r"wi-?fi|wlan|bluetooth|air ?plane|flight mode|mobile data|hotspot|\bvpn\b|firewall|defender|"
-                        r"anti-?virus|real-time protection|shut ?down", re.IGNORECASE)
+                        r"anti-?virus|real-time protection|shut.?down|power off|(restart|reboot).*(computer|pc|windows|now)", re.IGNORECASE)
 # What an app may do without a question when the owner chose "only risky". Exact names: "Search" is here, "Send" is not.
 _HARMLESS = frozenset((
     "play", "pause", "next", "previous", "search", "back", "forward", "home", "zoom in", "zoom out", "mute", "unmute",
@@ -101,6 +104,13 @@ def _name(program: str) -> str:
     return PureWindowsPath(program).name.lower()
 
 
+def _never(program: str) -> bool:
+    """Also python3.12.exe, and a program that is itself a VPN or a firewall."""
+    name = _name(program)
+    return name in NEVER or re.match(r"(python|node|java)w?[\d.]*\.exe$", name) is not None or \
+        "vpn" in name or _FORBIDDEN.search(name.removesuffix(".exe")) is not None
+
+
 @dataclass(frozen=True)
 class App:
     key: str  # opens it: a path, or the id of an app from the Store
@@ -117,7 +127,7 @@ def allowed() -> list[App]:
     with _connect() as connection:
         rows = connection.execute("SELECT key, program, risky_only FROM desktop_programs ORDER BY program").fetchall()
     return [App(key, program, bool(risky) and _name(program) not in ALWAYS_ASK) for key, program, risky in rows
-            if _name(program) not in NEVER]
+            if not _never(program)]
 
 
 def _windows() -> list:
@@ -130,7 +140,7 @@ def open_programs() -> list[dict]:
     """The programs with a window now, for the owner to choose from."""
     found: dict[str, dict] = {}
     for window in _windows():
-        if window.title and _name(window.program) not in NEVER:
+        if window.title and not _never(window.program):
             found.setdefault(window.key, {"key": window.key, "program": window.program, "titles": []})
             found[window.key]["titles"].append(window.title)
     return sorted(found.values(), key=lambda one: one["program"])
@@ -142,7 +152,7 @@ def allow(key: str, risky_only: bool | None = None, *, actor: str) -> None:
         next((window.program for window in _windows() if window.key == key), None)  # so that no typed path gets in
     if program is None:
         raise ValueError("This app has no open window. Open it first.")
-    if _name(program) in NEVER:
+    if _never(program):
         raise ValueError("This program can never be allowed.")
     if risky_only is None:
         risky_only = _name(program) not in ALWAYS_ASK
@@ -229,9 +239,10 @@ def cancel(session_id: str) -> None:
 def _harmless(program: str, control, text: str | None) -> bool:
     name = control.name.strip().casefold()
     if text is not None:  # into a search box, and nothing is lost
-        return "search" in name or name == "what do you want to play?"  # Spotify's search box
+        return re.search(r"\bsearch\b", name) is not None or name == "what do you want to play?"  # Spotify's search box
     return control.kind == "tab" or (control.kind == "button" and (
-        name in _HARMLESS or name.startswith("play ") or _name(program) == "calculatorapp.exe" and name in _CALCULATOR))
+        name in _HARMLESS or name.startswith("play ") and _name(program) in _PLAYERS
+        or _name(program) == "calculatorapp.exe" and name in _CALCULATOR))
 
 
 def _agreed(ask: Ask) -> bool:
@@ -275,7 +286,14 @@ def _look(context: ToolContext, arguments: dict) -> dict:
             if time.monotonic() > end or isolation.stopped():
                 raise PolicyDenied("The app did not open.")
             time.sleep(0.2)
-        time.sleep(2)  # an app shows its window before it is ready
+        # An app shows its window before it is ready: go on when it has not changed for a moment.
+        before, end = -1, time.monotonic() + 3
+        while time.monotonic() < end:
+            time.sleep(0.4)
+            seen = _show(context, keys)
+            if len(seen["controls"]) == before > 3:  # more than minimize, maximize and close
+                return seen
+            before = len(seen["controls"])
     return _show(context, keys)
 
 

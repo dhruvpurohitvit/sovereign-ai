@@ -106,8 +106,11 @@ def run(line, registry, context: ToolContext, record: AgentRecord, prompt: str) 
 
 def _meant(prompt: str, apps: list[str]) -> list[str]:
     """The apps the user names, or the only one there is. No other app is opened or read, not even to make the plan."""
-    words = {word for word in re.findall(r"\w+", prompt.lower()) if len(word) > 3}
-    named = [app for app in apps if any(word in app.lower() or app.lower() in word for word in words)]
+    def meant(word: str, part: str) -> bool:
+        return word == part or len(part) > 3 and (part in word or word in part and len(word) * 2 > len(part))
+
+    words = {word for word in re.findall(r"\w+", prompt.lower()) if len(word) > 3 or word in map(str.lower, apps)}
+    named = [app for app in apps if any(meant(word, part) for word in words for part in re.findall(r"\w+", app.lower()))]
     return named or (apps if len(apps) == 1 else [])
 
 
@@ -121,8 +124,9 @@ def _named(controls: list[dict], target: str) -> int | None:
     """The one control with exactly this name."""
     wanted = target.strip().casefold().removesuffix(" button")
     if wanted.startswith("play "):  # of all that can be played, the longest name that was asked for, and of these the first
-        fitting = [one for one in controls if one["name"].casefold().startswith("play ")
-                   and f"{one['name'].casefold()} " in f"{wanted} "]
+        # "Play Yellow by Coldplay" fits "Play Yellow", but "Play Love Story" does not fit "Play Love".
+        fitting = [one for one in controls if (name := one["name"].casefold()).startswith("play ")
+                   and (wanted == name or wanted.startswith((f"{name} by ", f"{name} from ", f"{name} - ", f"{name} on ")))]
         return max(fitting, key=lambda one: len(one["name"]))["id"] if fitting else None
     found = [one["id"] for one in controls if one["name"].casefold() in (wanted, _KEYS.get(wanted, wanted))]
     return found[0] if len(found) == 1 else None
@@ -164,6 +168,9 @@ def _do(step: dict, ask, registry, context: ToolContext, record: AgentRecord) ->
         chosen = _named(controls, step["target"])
         if chosen is None and not typing and re.fullmatch(r"[0-9]{2,20}", step["target"]):  # one key per digit
             return "\n".join(_do({**step, "target": digit}, ask, registry, context, record) for digit in step["target"])
+        if chosen is None and typing and "search" in step["target"].casefold():
+            boxes = [one["id"] for one in controls if re.search(r"\bsearch\b|^what do you want to play", one["name"], re.I)]
+            chosen = boxes[0] if len(boxes) == 1 else None
         if chosen is None and song:
             break  # a wrong song is worse than none
         if chosen is None:

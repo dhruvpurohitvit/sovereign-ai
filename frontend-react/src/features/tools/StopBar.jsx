@@ -19,12 +19,15 @@ export default function StopBar() {
 
   async function run(action) {
     setError("");
+    let worked = true;
     try {
       await action();
     } catch (requestError) {
       setError(requestError.message);
+      worked = false;
     }
     toolsApi.status().then(setStatus).catch(() => {});
+    return worked;
   }
 
   const ask = !status.stopped && status.asking[0];

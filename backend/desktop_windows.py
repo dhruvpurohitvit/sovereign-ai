@@ -224,7 +224,9 @@ def _operate(control: Control, text: str | None) -> bool:
     _, names = _client()
     element = control.element
     try:
-        same = (element.CurrentProcessId == control.pid and (element.CurrentName or "")[:MAX_NAME] == control.name
+        name = (element.CurrentName or "")[:MAX_NAME]
+        now = str(element.GetCurrentPropertyValue(names.UIA_ValueValuePropertyId) or "")[:MAX_TEXT] if text is not None else ""
+        same = (now in (control.text, name) and element.CurrentProcessId == control.pid and name == control.name
                 and KINDS.get(element.CurrentControlType) == control.kind and element.CurrentIsEnabled
                 and not (text is not None and element.CurrentIsPassword))
     except comtypes.COMError:

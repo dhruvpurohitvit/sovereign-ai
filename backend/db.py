@@ -359,6 +359,10 @@ class DatabaseManager:
             "DELETE FROM auth_sessions WHERE username = ? AND substr(token_hash, 1, length(?)) = ?",
             username, token_hash_prefix, token_hash_prefix).rowcount
 
+    def delete_other_auth_sessions(self, username: str, token_hash: str) -> int:
+        """Sign out every device of the user but this one."""
+        return self._write("DELETE FROM auth_sessions WHERE username = ? AND token_hash != ?", username, token_hash).rowcount
+
     # --------------------------------------------- network checks, projects
 
     def save_network_log(self, workbench_airgapped, workbench_status, workbench_external_count, system_airgapped,
