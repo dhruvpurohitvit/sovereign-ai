@@ -103,6 +103,7 @@ ROUTES = {
     "DELETE /web/proposals/{proposal_id}": "web.use",
     "GET /sandbox.html": PUBLIC,
     "GET /sandbox/state": "chat.use",
+    "GET /sandbox/files/{session_id}/{name}": "chat.use",
     "POST /sandbox/violations": "chat.use",
     "POST /sandbox/allow": "chat.use",
 }

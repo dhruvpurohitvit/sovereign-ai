@@ -1,10 +1,11 @@
 """
-The server's part of "Run in the browser": the page Python runs in, and the block after a breach.
+The server's part of "Run in the browser": the page Python runs in, the chat's files, and the block after a breach.
 
 Python itself never runs here. The browser reports a breach; from then on this user stays blocked, also after a
 reload or on another device, until they click "Allow again". Only the reason is kept, never code or output.
 """
 
+import os
 import sqlite3
 import threading
 import time
@@ -19,8 +20,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from backend import audit
-from backend.contracts import AuditUnavailable
+from backend.contracts import AuditUnavailable, PolicyDenied, Profile, ToolContext
 from backend.db import DEFAULT_DB_PATH, db
+from backend.tools import chat_tools
 from backend.websearch import chat
 
 PAGE = Path(__file__).resolve().parent.parent / "frontend-react" / "dist" / "sandbox.html"
@@ -68,11 +70,37 @@ def sandbox_page():
 
 @router.get("/sandbox/state")
 def sandbox_state(request: Request, session_id: str = ""):
-    """Asked before every run. `refused` says why this chat's code may not run: a web page could have written it."""
+    """
+    Asked before every run. `refused` says why this chat's code may not run: a web page could have written it.
+    `files` are the chat's own files, which the code may open.
+    """
     username = request.state.user["username"]
     if session_id and not db.session_belongs_to_user(session_id, username):
         raise HTTPException(status_code=404, detail="Session not found")
-    return {**_state(username), "refused": chat.NOTE if session_id and chat.has_web(session_id) else ""}
+    refused = chat.NOTE if session_id and chat.has_web(session_id) else ""
+    files = _files(session_id, username) if session_id and not refused else {}
+    return {**_state(username), "refused": refused,
+            "files": [{"name": name, "size": os.path.getsize(path)} for name, path in files.items()]}
+
+
+@router.get("/sandbox/files/{session_id}/{name}")
+def sandbox_file(session_id: str, name: str, request: Request):
+    """One file for the sandbox in this person's browser. Only a name from the list works, so no path does."""
+    path = _files(session_id, request.state.user["username"]).get(name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(path, filename=name, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+def _files(session_id: str, username: str) -> dict[str, str]:
+    from backend.api import sharing  # api.py imports this module
+
+    if not sharing.access(username)["allow_files"]:
+        return {}
+    try:
+        return chat_tools._files(ToolContext(username, session_id, Profile.CONFIDENTIAL))
+    except (PolicyDenied, ValueError) as error:  # someone else's chat, or an id that is not one
+        raise HTTPException(status_code=404, detail="Session not found") from error
 
 
 @router.post("/sandbox/violations")

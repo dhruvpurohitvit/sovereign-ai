@@ -5,8 +5,10 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api, audit, routes_sandbox
+from backend import api, audit, routes_sandbox, workspace
+from backend.auth import hash_password
 from backend.contracts import AuditUnavailable
+from backend.db import db
 from conftest import TEST_PASSWORD, TEST_USER
 
 SOURCE = routes_sandbox.PAGE.parents[1] / "public" / "sandbox.html"
@@ -137,3 +139,57 @@ def test_code_from_a_chat_with_web_text_does_not_run(user):
     chat.save(mine, "search", "python loop", [])
     assert user.get("/sandbox/state", params={"session_id": mine}).json()["refused"] == chat.NOTE
     assert user.get("/sandbox/state", params={"session_id": other}).status_code == 404
+
+
+# ------------------------------------------------------------ the chat's files
+
+@pytest.fixture
+def folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(workspace, "WORKSPACE_DIR", str(tmp_path))
+
+    def make(client, **files):
+        session_id = client.post("/sessions/new").json()["session_id"]
+        path = tmp_path / f"session_{session_id}"
+        path.mkdir(exist_ok=True)
+        for name, content in files.items():
+            (path / name).write_bytes(content)
+        return session_id, path
+    return make
+
+
+def test_the_chats_own_files_can_be_read(user, folder):
+    session_id, _ = folder(user, **{"my sales é.csv": b"a\n1\n", ".tables.db": b"hidden"})
+    state = user.get("/sandbox/state", params={"session_id": session_id}).json()
+    assert state["files"] == [{"name": "my sales é.csv", "size": 4}]
+    answer = user.get(f"/sandbox/files/{session_id}/my sales é.csv")
+    assert answer.content == b"a\n1\n"
+    assert answer.headers["content-type"] == "application/octet-stream"
+    assert answer.headers["content-disposition"].startswith("attachment")
+    assert user.get("/sandbox/state").json()["files"] == []
+
+
+def test_no_other_file_can_be_read(user, anonymous, folder):
+    session_id, path = folder(user, **{"a.csv": b"x", ".tables.db": b"hidden"})
+    (path.parent / "outside.txt").write_text("secret")
+    for name in (".tables.db", "missing.csv", "..%2Foutside.txt", "..%5Coutside.txt", "%2E%2E%2Foutside.txt",
+                 "a.csv::$DATA", "A.CSV", str(path.parent / "outside.txt").replace("\\", "%5C").replace("/", "%2F")):
+        answer = user.get(f"/sandbox/files/{session_id}/{name}")
+        assert b"secret" not in answer.content and b"hidden" not in answer.content, name
+        assert answer.status_code == 404 or answer.headers["content-type"].startswith("text/html"), name  # the app's page
+    assert anonymous.get(f"/sandbox/files/{session_id}/a.csv").status_code == 401
+
+
+def test_nobody_else_can_read_them(user, anonymous, folder):
+    session_id, _ = folder(user, **{"a.csv": b"x"})
+    db.create_user("sandbox_guest", "Guest", "sandbox_guest@example.com", hash_password(TEST_PASSWORD))
+    api.sharing.set_role("sandbox_guest", "guest", consented_mode="private")
+    guest = anonymous
+    assert guest.post("/auth/login", json={"username": "sandbox_guest", "password": TEST_PASSWORD}).status_code == 200
+    assert guest.get(f"/sandbox/files/{session_id}/a.csv").status_code == 404
+    assert guest.get("/sandbox/state", params={"session_id": session_id}).status_code == 404
+
+    own, _ = folder(guest, **{"b.csv": b"y"})
+    assert guest.get(f"/sandbox/files/{own}/b.csv").content == b"y"
+    api.sharing.update_member("sandbox_guest", allow_files=False)
+    assert guest.get(f"/sandbox/files/{own}/b.csv").status_code == 404
+    assert guest.get("/sandbox/state", params={"session_id": own}).json()["files"] == []

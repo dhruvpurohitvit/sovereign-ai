@@ -214,6 +214,12 @@ export const api = {
   access: () => request("/me/access"),
   // Python in the browser: the server only keeps whether this user is blocked, and why
   sandboxState: (sessionId = "") => request(`/sandbox/state?session_id=${encodeURIComponent(sessionId)}`),
+  sandboxFile: async (sessionId, name) => {
+    const path = `/sandbox/files/${encodeURIComponent(sessionId)}/${encodeURIComponent(name)}`;
+    const response = await fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
+    if (!response.ok) throw new Error(`${name} could not be read (${response.status})`);
+    return new Uint8Array(await response.arrayBuffer());
+  },
   reportSandboxBreach: (reason) =>
     request("/sandbox/violations", {
       method: "POST",

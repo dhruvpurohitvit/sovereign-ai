@@ -62,6 +62,7 @@ export default function CodeBlock({ code, python, sessionId }) {
             {stopped && <button type="button" className="text-button" onClick={allow}>Allow again</button>}
             <small className="muted">
               Runs on this device without network access. It has numpy and pandas, but no other packages and no input().
+              It can open copies of this chat's files by name; changes to them are not kept.
             </small>
           </div>
           <ErrorNotice error={error} />

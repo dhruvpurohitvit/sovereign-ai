@@ -1,7 +1,7 @@
 // Runs Python only while the server says this user is not blocked, and reports every breach to it.
 // When the server cannot be told, the breach is remembered in this browser and Python stays blocked.
 import { api } from "../../api";
-import { approveAgain, BREACHES, runPython } from "../../sandbox";
+import { approveAgain, BREACHES, MAX_FILES, runPython } from "../../sandbox";
 
 const unreportedKey = (user) => `sovereign-sandbox-unreported:${user}`;
 
@@ -19,6 +19,22 @@ async function report(user, reason) {
   return state;
 }
 
+/** The chat's files that fit, those named in the code first, and a note about any named file that does not. */
+async function chatFiles(sessionId, listed, code) {
+  const named = ({ name }) => code.includes(name);
+  const files = {};
+  const left = [];
+  let room = MAX_FILES;
+  for (const file of [...listed].sort((a, b) => named(b) - named(a) || a.size - b.size)) {
+    if (file.size <= room) {
+      files[file.name] = await api.sandboxFile(sessionId, file.name);
+      room -= file.size;
+    } else if (named(file)) left.push(file.name);
+  }
+  const note = left.length ? `[sandbox] Too large to open here (${MAX_FILES / 1048576} MB for all files): ${left.join(", ")}` : "";
+  return { files, note };
+}
+
 /** Like runPython, and also {blocked}: Python may not run again until allowAgain(). Call it only from a click. */
 export async function runGuarded(code, onOutput, sessionId) {
   let state;
@@ -30,7 +46,15 @@ export async function runGuarded(code, onOutput, sessionId) {
   }
   if (state.refused) return { ok: false, stdout: "", stderr: state.refused, reason: "refused", blocked: false };
   if (state.blocked) return { ok: false, stdout: "", stderr: "", reason: state.blocked, blocked: true };
-  const result = await runPython(code, { onOutput });
+  let given;
+  try {
+    given = await chatFiles(sessionId, state.files, code);
+  } catch (error) {
+    const stderr = `Python did not run, because a file of this chat could not be read: ${error.message}`;
+    return { ok: false, stdout: "", stderr, reason: "unavailable", blocked: false };
+  }
+  const result = await runPython(code, { files: given.files, onOutput });
+  result.stderr = [result.stderr, given.note].filter(Boolean).join("\n");
   if (BREACHES.has(result.reason)) await report(state.user, result.reason).catch(() => {}); // told before the next run
   return { ...result, blocked: BREACHES.has(result.reason) || result.reason === "blocked" };
 }
